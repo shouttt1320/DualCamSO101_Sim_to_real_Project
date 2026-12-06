@@ -19,7 +19,9 @@ Robot_Arm_Project/ckpt/**/*.safetensors
 Robot_Arm_Project/ckpt/**/*.onnx
 Robot_Arm_Project/ckpt/**/*.pkl
 !Robot_Arm_Project/ckpt/**/.gitkeep
-!Robot_Arm_Project/ckpt/**/*.csv
+Robot_Arm_Project/ckpt/**/*.csv
+Robot_Arm_Project/ckpt/**/*.png
+!Robot_Arm_Project/ckpt/so101_active_search/real_wall_twin_aligned/state_act_benchmark.csv
 
 # 3. Execution Logs & Output Media (Log files kept locally, not committed)
 *.log
@@ -32,6 +34,7 @@ train_output*.log
 *.gif
 !docs/**/*.gif
 !docs/**/*.png
+!docs/media/*.mp4
 step/assets/textures/*
 
 # 4. Python Bytecode & Cache
@@ -53,3 +56,7 @@ Thumbs.db
 *.swo
 *~
 
+# 6. Personal / Career Notes & Agent Metadata (kept local)
+docs/CAREER_HIGHLIGHTS.md
+
+AGENTS.md

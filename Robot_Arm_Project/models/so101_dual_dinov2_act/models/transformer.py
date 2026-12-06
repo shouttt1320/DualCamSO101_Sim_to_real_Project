@@ -185,7 +185,17 @@ class Transformer(nn.Module):
             if p.dim() > 1:
                 nn.init.xavier_uniform_(p)
 
-    def forward(self, src, mask, query_embed, pos_embed, latent_input=None, proprio_input=None, additional_pos_embed=None):
+    def forward(
+        self,
+        src,
+        mask,
+        query_embed,
+        pos_embed,
+        latent_input=None,
+        proprio_input=None,
+        additional_pos_embed=None,
+        extra_tokens=None,
+    ):
         if len(src.shape) == 4:
             bs, c, h, w = src.shape
             src = src.flatten(2).permute(2, 0, 1)
@@ -196,6 +206,8 @@ class Transformer(nn.Module):
             pos_embed = torch.cat([additional_pos_embed, pos_embed], axis=0)
 
             additional_features = torch.stack([latent_input, proprio_input], axis=0)
+            if extra_tokens is not None:
+                additional_features = torch.cat([additional_features, extra_tokens], axis=0)
             src = torch.cat([additional_features, src], axis=0)
 
         memory = self.encoder(src, src_key_padding_mask=mask, pos=pos_embed)

@@ -101,6 +101,7 @@ def compute_loss(
         actions=action_data,
         is_pad=is_pad_data,
         patch_mask=patch_mask,
+        gt_vis_per_cam=gt_vis if (model.training and gt_vis is not None and gt_vis.dim() == 2) else None,
     )
 
     # 1. L1 액션 모방 손실 (원본 오차 및 가중치 적용 오차)
@@ -119,18 +120,20 @@ def compute_loss(
     total_kld, _, _ = kl_divergence(mu, logvar)
     kl_loss = total_kld[0]
 
-    # 2.5 보조 손실 (15x20 패치 히트맵 BCE + MaxPool 큐브 보임 확률 BCE)
+    # 2.5 보조 손실 (v4: 균형 15x20 패치 BCE [pos_weight=1.0] + 카메라별 개별 MaxPool p_vis BCE)
     aux_loss = torch.tensor(0.0, device=device)
     vis_acc = None
     if aux_loss_weight > 0.0 and gt_heatmap is not None and getattr(model, "last_aux", None) is not None:
         hm_logits = model.last_aux["heatmap_logits"]
-        vis_logit = model.last_aux["vis_logit"]
-        pos_w = torch.tensor([15.0], device=device)
-        hm_bce = F.binary_cross_entropy_with_logits(hm_logits, gt_heatmap, pos_weight=pos_w)
-        vis_bce = F.binary_cross_entropy_with_logits(vis_logit, gt_vis)
+        hm_bce = F.binary_cross_entropy_with_logits(hm_logits, gt_heatmap)
+        if "vis_logits_per_cam" in model.last_aux and gt_vis.dim() == 2:
+            vis_logit_target = model.last_aux["vis_logits_per_cam"]
+        else:
+            vis_logit_target = model.last_aux["vis_logit"]
+        vis_bce = F.binary_cross_entropy_with_logits(vis_logit_target, gt_vis)
         aux_loss = 0.5 * (hm_bce + vis_bce)
         with torch.no_grad():
-            pred_vis = (torch.sigmoid(vis_logit) >= 0.5).float()
+            pred_vis = (torch.sigmoid(vis_logit_target) >= 0.5).float()
             vis_acc = float((pred_vis == gt_vis).float().mean().item()) * 100.0
 
     # 3. 종합 손실
@@ -313,7 +316,7 @@ def train_dual_eyes_act(args):
         unfreeze_blocks=args.unfreeze_blocks,
     ).to(device)
 
-    # 기존 가중치 이어받기 (Resume / Fine-tuning)
+    # 기존 가중치 이어받기 (Resume / Fine-tuning — v3 -> v4 구조 확장 호환 포함)
     if args.resume:
         resume_path = os.path.join(args.ckpt_dir, "policy_best.pth")
         if os.path.exists(resume_path):
@@ -322,8 +325,25 @@ def train_dual_eyes_act(args):
             except TypeError:
                 ckpt = torch.load(resume_path, map_location=device)
             state_dict = ckpt["model_state_dict"] if "model_state_dict" in ckpt else ckpt
-            model.load_state_dict(state_dict)
+            model_sd = model.state_dict()
+            filtered_sd = {}
+            skipped_keys = []
+            for k, v in state_dict.items():
+                if k in model_sd and v.shape == model_sd[k].shape:
+                    filtered_sd[k] = v
+                elif k == "additional_pos_embed.weight" and k in model_sd and v.shape[0] < model_sd[k].shape[0]:
+                    # v3 (2, hidden_dim) -> v4 (4, hidden_dim): 앞 2개 복사, 신규 큐브 토큰 위치 임베딩은 0 유지
+                    padded = torch.zeros_like(model_sd[k])
+                    padded[: v.shape[0]] = v
+                    filtered_sd[k] = padded
+                    print(f"🔄 [RESUME] {k} 확장 로드: {tuple(v.shape)} -> {tuple(padded.shape)} (신규 슬롯 0 초기화)")
+                else:
+                    skipped_keys.append(k)
+            missing, unexpected = model.load_state_dict(filtered_sd, strict=False)
             print(f"🔄 [RESUME] 기존 최고 가중치 로드 완료: {resume_path}")
+            if skipped_keys or missing:
+                print(f"   ├─ 형상 불일치 스킵: {skipped_keys}")
+                print(f"   └─ 신규 초기화 파라미터: {missing}")
         else:
             print(f"⚠️ [WARN] Resume할 가중치를 찾을 수 없어 새로 시작합니다: {resume_path}")
 
@@ -340,7 +360,7 @@ def train_dual_eyes_act(args):
     ]
     optimizer = torch.optim.AdamW(param_dicts, lr=args.lr, weight_decay=WEIGHT_DECAY)
 
-    best_val_loss = float("inf")
+    best_val_l1 = float("inf")
     history = []
 
     # 기존 학습 로그·그래프 덮어쓰기 방지 (train_log.csv / training_curves.png 버전 자동 증가)
@@ -485,12 +505,12 @@ def train_dual_eyes_act(args):
             "val_vis_acc": v_vis_acc,
         }
 
-        # 최고 성능 모델 체크포인트 저장
-        if v_loss < best_val_loss:
-            best_val_loss = v_loss
+        # 최고 성능 모델 체크포인트 저장 (v4: aux_loss 영향을 배제한 순수 액션 val_l1 기준)
+        if v_l1 < best_val_l1:
+            best_val_l1 = v_l1
             save_best_path = os.path.join(args.ckpt_dir, args.save_name)
             torch.save(
-                {"epoch": epoch, "backbone_name": args.backbone, "model_state_dict": model.state_dict(), "val_loss": v_loss, "metrics": ckpt_metrics},
+                {"epoch": epoch, "backbone_name": args.backbone, "model_state_dict": model.state_dict(), "val_loss": v_loss, "val_l1": v_l1, "metrics": ckpt_metrics},
                 save_best_path,
             )
 
@@ -498,14 +518,14 @@ def train_dual_eyes_act(args):
         if epoch % args.save_every == 0 or epoch == args.num_epochs:
             prefix = os.path.splitext(args.save_name)[0]
             torch.save(
-                {"epoch": epoch, "backbone_name": args.backbone, "model_state_dict": model.state_dict(), "val_loss": v_loss, "metrics": ckpt_metrics},
+                {"epoch": epoch, "backbone_name": args.backbone, "model_state_dict": model.state_dict(), "val_loss": v_loss, "val_l1": v_l1, "metrics": ckpt_metrics},
                 os.path.join(args.ckpt_dir, f"{prefix}_epoch_{epoch}.pth"),
             )
             plot_training_curves(history, curves_png_path)
 
     total_time = time.time() - start_time
     print(f"=== 학습 완료 (총 소요 시간: {total_time/60:.1f}분) ===")
-    print(f"최고 Val Loss: {best_val_loss:.4f} -> 저장 위치: {os.path.join(args.ckpt_dir, args.save_name)}")
+    print(f"최고 Val L1: {best_val_l1:.4f} -> 저장 위치: {os.path.join(args.ckpt_dir, args.save_name)}")
 
 
 def str2bool(v):

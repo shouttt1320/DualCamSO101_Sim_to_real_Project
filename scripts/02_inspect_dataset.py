@@ -1,228 +1,286 @@
 #!/usr/bin/env python3
 """
-[Step 02] SO-101 HDF5 Dataset Inspector & Camera/Joint Visualizer
-================================================================
-수집된 HDF5 데모 데이터셋(Robot_Arm_Project/data/so101_dual_eyes/episode_*.hdf5)의
-무결성을 검사하고, 양안 카메라(cam_left, cam_right) 녹화 화면과 6개 모터 관절값(qpos, action)을
-시각화 대시보드(PNG)로 생성하여 데이터 품질을 검증합니다.
+[Step 02] SO-101 능동 탐색 & 도메인 랜덤화 데이터셋 종합 검수 스크립트
+=============================================================================
+수집된 HDF5 데이터셋에 대해 다음 항목을 자동 점검하고 시각화 리포트를 생성합니다:
+  1. 파일 무결성 & 결측치(NaN) & 흑백/과노출 프레임 검사
+  2. 큐브 위치(X, Y) 및 각도(Theta), 거리(R) 분포 편향 검사 (좌/우 균형, Y < -0.20m 공백 확인)
+  3. 능동 탐색 발동 비율, 스테레오 오차(mm), 에피소드 길이 분포
+  4. 그리퍼 파지·개방 물리 사이클 검증 (닫힘 < 25° -> 말단 개방 > 45°)
+  5. 도메인 랜덤화(바닥·큐브·조명·파란 팔·방해물) 다양성 썸네일 몽타주 생성
 
-[실행 방법]
-  1) 전체 요약 검사 및 최신 에피소드 대시보드 생성:
-     python3 scripts/02_inspect_dataset.py
-     # 또는 Isaac Sim 번들 파이썬: ~/isaacsim/python.sh scripts/02_inspect_dataset.py
-
-  2) 특정 에피소드(예: episode_0005.hdf5) 지정 확인:
-     python3 scripts/02_inspect_dataset.py --episode 5
-
-  3) 모든 에피소드 시각화 PNG 일괄 생성:
-     python3 scripts/02_inspect_dataset.py --all --no-show
-
-[CLI 주요 옵션]
-  --dir       : HDF5 데이터셋 폴더 경로 (기본값: Robot_Arm_Project/data/so101_dual_eyes)
-  --episode   : 시각화할 에피소드 인덱스 번호 (기본값: -1, 최신 에피소드)
-  --all       : 모든 에피소드 대시보드 PNG 일괄 생성 (기본값: False)
-  --no-show   : GUI 창을 띄우지 않고 파일만 저장 (기본값: False)
+[실행 예시]
+  bash scripts/02_inspect_dataset.sh --env real_wall_twin_aligned
+  bash scripts/02_inspect_dataset.sh --env domain_rand
+  ~/isaacsim/python.sh scripts/02_inspect_dataset.py --dir Robot_Arm_Project/data/so101_active_search/real_wall_twin_aligned
 """
 
 import os
-import sys
 import glob
 import argparse
 import h5py
 import numpy as np
 import matplotlib
 
-# Isaac Sim 번들 파이썬에는 tkinter가 없으므로 파일 저장은 항상 안정적인 Agg 백엔드 사용
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATASET_DIR = os.path.join(WORKSPACE_DIR, "Robot_Arm_Project/data/so101_dual_eyes")
-
-JOINT_NAMES = [
-    "1: shoulder_pan",
-    "2: shoulder_lift",
-    "3: elbow_flex",
-    "4: wrist_flex",
-    "5: wrist_roll",
-    "6: gripper",
-]
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+WORKSPACE_DIR = os.path.dirname(SCRIPT_DIR)
 
 
-def inspect_single_hdf5(filepath: str, idx: int, total: int) -> bool:
-    """단일 HDF5 파일 구조, 해상도, 결측치 및 관절 범위 검증"""
-    filename = os.path.basename(filepath)
-    try:
-        with h5py.File(filepath, "r") as root:
-            required = ["action", "observations/qpos", "observations/qvel",
-                        "observations/images/cam_left", "observations/images/cam_right"]
-            missing = [k for k in required if k not in root]
-            if missing:
-                print(f"[ERROR] {filename}: 누락된 키 발견 -> {missing}")
-                return False
-
-            act = root["action"][()]
-            qpos = root["observations/qpos"][()]
-            qvel = root["observations/qvel"][()]
-            img_l = root["observations/images/cam_left"]
-            img_r = root["observations/images/cam_right"]
-
-            T = len(qpos)
-            l_shape = img_l.shape
-            r_shape = img_r.shape
-            spawn_xy = root.attrs.get("cube_spawn_xy", [np.nan, np.nan])
-
-            # 샘플 프레임 밝기 확인 (처음/중간/끝)
-            sample_indices = [0, T // 2, T - 1]
-            l_mean = float(np.mean([img_l[i] for i in sample_indices]))
-            r_mean = float(np.mean([img_r[i] for i in sample_indices]))
-
-            has_nan = bool(np.isnan(qpos).any() or np.isnan(act).any() or np.isnan(qvel).any())
-            is_black = (l_mean < 1.0) or (r_mean < 1.0)
-
-            q_deg_min = np.degrees(np.min(qpos, axis=0))
-            q_deg_max = np.degrees(np.max(qpos, axis=0))
-
-            status = "OK"
-            if has_nan:
-                status = "WARN(NaN)"
-            elif is_black:
-                status = "WARN(Black Frame)"
-
-            print(
-                f"[{idx+1:02d}/{total:02d}] {filename} | T={T:3d} steps | "
-                f"Spawn=({spawn_xy[0]:.3f}, {spawn_xy[1]:.3f}) | "
-                f"Cam={l_shape[2]}x{l_shape[1]} (L:{l_mean:.1f}, R:{r_mean:.1f}) | "
-                f"Grip=[{q_deg_min[5]:.1f}°, {q_deg_max[5]:.1f}°] | [{status}]"
-            )
-            return status == "OK"
-
-    except Exception as e:
-        print(f"[ERROR] {filename} 읽기 실패: {e}")
-        return False
-
-
-def visualize_episode(filepath: str, show_window: bool = True):
-    """단일 에피소드의 양안 카메라 프레임 타임라인 + 6축 모터 관절값(qpos vs action) 그래프 생성"""
-    filename = os.path.basename(filepath)
-    ep_stem = os.path.splitext(filename)[0]
-
-    with h5py.File(filepath, "r") as root:
-        act_rad = root["action"][()]                    # (T, 6)
-        qpos_rad = root["observations/qpos"][()]        # (T, 6)
-        img_l_ds = root["observations/images/cam_left"] # (T, H, W, 3)
-        img_r_ds = root["observations/images/cam_right"]
-        T, H, W, _ = img_l_ds.shape
-        spawn_xy = root.attrs.get("cube_spawn_xy", [0.0, 0.0])
-
-        # t=0 및 주요 진행 시점 6개 프레임 추출 (관측 -> 접근 -> 파지 -> 리프트 -> 상자 상공 -> 투하)
-        img_l0 = np.array(img_l_ds[0], copy=True)
-        img_r0 = np.array(img_r_ds[0], copy=True)
-
-        # 주요 진행 시점 6개 프레임 추출 (t=0 순수 관측/홈포즈 -> 접근 -> 파지 -> 리프트 -> 상자 상공 -> 투하)
-        phase_ratios = [0.0, 0.22, 0.42, 0.62, 0.82, 0.96]
-        phase_labels = ["1. Observe (Home)", "2. Pre-Grasp", "3. Clamp", "4. Lift", "5. Box Hover", "6. Release"]
-        frame_indices = [min(max(int(T * r), 0), T - 1) for r in phase_ratios]
-
-        frames_l = [np.array(img_l_ds[i], copy=True) for i in frame_indices]
-        frames_r = [np.array(img_r_ds[i], copy=True) for i in frame_indices]
-
-    qpos_deg = np.degrees(qpos_rad)
-    act_deg = np.degrees(act_rad)
-    timesteps = np.arange(T)
-
-    fig = plt.figure(figsize=(20, 12))
-    fig.suptitle(
-        f"SO-101 Dataset Inspection: {filename}  |  Steps={T}  |  Cam={W}x{H}  |  "
-        f"Cube Spawn XY=({spawn_xy[0]:.3f}m, {spawn_xy[1]:.3f}m)",
-        fontsize=14,
-        fontweight="bold",
-    )
-
-    # 상단 2행 × 6열: 좌/우 카메라 주요 시점 화면
-    gs = fig.add_gridspec(4, 6, height_ratios=[1.0, 1.0, 1.25, 1.25], hspace=0.38, wspace=0.22)
-
-    for col, (f_idx, p_label) in enumerate(zip(frame_indices, phase_labels)):
-        ax_l = fig.add_subplot(gs[0, col])
-        ax_l.imshow(frames_l[col])
-        ax_l.set_title(f"{p_label} (t={f_idx})\n[cam_left] Grip={qpos_deg[f_idx, 5]:.1f}°", fontsize=9.5)
-        ax_l.axis("off")
-
-        ax_r = fig.add_subplot(gs[1, col])
-        ax_r.imshow(frames_r[col])
-        ax_r.set_title(f"[cam_right] Pan={qpos_deg[f_idx, 0]:.1f}°, Sh={qpos_deg[f_idx, 1]:.1f}°", fontsize=9.5)
-        ax_r.axis("off")
-
-    # 하단 2행 × 3열: 6개 모터 관절 각도 (실제 qpos vs 명령 action)
-    for j in range(6):
-        row = 2 + (j // 3)
-        col_slice = slice((j % 3) * 2, (j % 3) * 2 + 2)
-        ax_j = fig.add_subplot(gs[row, col_slice])
-
-        ax_j.plot(timesteps, qpos_deg[:, j], label="Measured qpos (deg)", color="#1f77b4", linewidth=2.0)
-        ax_j.plot(timesteps, act_deg[:, j], label="Commanded action (deg)", color="#d62728", linestyle="--", linewidth=1.5)
-        for f_idx in frame_indices:
-            ax_j.axvline(f_idx, color="gray", linestyle=":", alpha=0.4)
-
-        ax_j.set_title(f"{JOINT_NAMES[j]}  [min={np.min(qpos_deg[:, j]):.1f}°, max={np.max(qpos_deg[:, j]):.1f}°]", fontsize=10.5, fontweight="bold")
-        ax_j.set_xlabel("Time step (30 Hz)")
-        ax_j.set_ylabel("Angle (deg)")
-        ax_j.grid(True, alpha=0.3)
-        if j == 0:
-            ax_j.legend(loc="upper right", fontsize=8.5)
-
-    out_png = os.path.join(DATASET_DIR, f"inspect_{ep_stem}.png")
-    plt.savefig(out_png, dpi=140, bbox_inches="tight")
-    print(f"  -> [VISUAL SAVED] {out_png}")
-
-    if show_window and os.environ.get("DISPLAY"):
-        print("  -> [WINDOW] 시각화 창을 표시합니다. (창을 닫으면 종료됩니다)")
-        plt.show()
-    plt.close(fig)
-
-
-def main():
-    parser = argparse.ArgumentParser(description="SO-101 HDF5 Dataset Inspector & Visualizer")
-    parser.add_argument("--dir", type=str, default=DATASET_DIR, help="HDF5 데이터셋 폴더 경로")
-    parser.add_argument("--episode", type=int, default=-1, help="시각화할 에피소드 번호 (기본값: 최신 에피소드)")
-    parser.add_argument("--all", action="store_true", help="모든 에피소드의 시각화 PNG 생성")
-    parser.add_argument("--no-show", action="store_true", help="GUI 창을 띄우지 않고 PNG 파일만 저장")
-    args = parser.parse_args()
-
-    files = sorted(glob.glob(os.path.join(args.dir, "episode_*.hdf5")))
-    print("=" * 95)
-    print(f"[SO-101 HDF5 DATASET INSPECTOR] Directory: {args.dir}")
-    print(f"Total HDF5 episodes found: {len(files)}")
-    print("=" * 95)
-
-    if not files:
-        print("[INFO] 저장된 에피소드 파일(episode_*.hdf5)이 아직 없습니다.")
-        print("       먼저 Isaac Sim Script Editor에서 scripts/collect_demonstrations.py 를 실행해 주세요.")
+def inspect_dataset(data_dir: str, out_dir: str, max_montage: int = 20):
+    hdf5_files = sorted(glob.glob(os.path.join(data_dir, "episode_*.hdf5")))
+    if not hdf5_files:
+        print(f"❌ [ERROR] No episode_*.hdf5 files found in: {data_dir}")
         return
 
-    all_ok = True
-    for idx, fpath in enumerate(files):
-        ok = inspect_single_hdf5(fpath, idx, len(files))
-        all_ok = all_ok and ok
+    os.makedirs(out_dir, exist_ok=True)
+    print("\n" + "=" * 80)
+    print(f">>> [INSPECT SEARCH DATASET] {data_dir} ({len(hdf5_files)} episodes)")
+    print("=" * 80)
 
-    print("=" * 95)
-    print(f"Integrity Status: {'[ALL EPISODES VALID]' if all_ok else '[WARNINGS DETECTED]'}")
-    print("=" * 95)
+    records = []
+    warnings = []
 
-    show_win = (not args.no_show) and (not args.all)
-    if args.all:
-        for fpath in files:
-            visualize_episode(fpath, show_window=False)
+    for fpath in hdf5_files:
+        fname = os.path.basename(fpath)
+        try:
+            with h5py.File(fpath, "r") as root:
+                required = [
+                    "action",
+                    "observations/qpos",
+                    "observations/qvel",
+                    "observations/images/cam_left",
+                    "observations/images/cam_right",
+                ]
+                missing = [k for k in required if k not in root]
+                if missing:
+                    warnings.append(f"{fname}: missing keys {missing}")
+                    continue
+
+                qpos = root["observations/qpos"][()]
+                act = root["action"][()]
+                qvel = root["observations/qvel"][()]
+                img_l = root["observations/images/cam_left"]
+                T = len(qpos)
+
+                if np.isnan(qpos).any() or np.isnan(act).any() or np.isnan(qvel).any():
+                    warnings.append(f"{fname}: NaN detected in qpos/action/qvel")
+
+                # 메타데이터
+                spawn_xy = root.attrs.get("cube_spawn_xy", [np.nan, np.nan])
+                x_m, y_m = float(spawn_xy[0]), float(spawn_xy[1])
+                is_no_cube = bool(root.attrs.get("no_cube", False)) or (x_m < 0.0 and y_m < -0.35)
+                r_m = float(np.hypot(x_m, y_m))
+                theta_deg = float(np.degrees(np.arctan2(y_m, x_m))) if np.isfinite(x_m) else np.nan
+                search_trig = bool(root.attrs.get("search_triggered", False))
+                stereo_err = float(root.attrs.get("stereo_error_mm", np.nan))
+
+                # 관측 프레임 (t=25 부근이 OBSERVATION_POSE로 테이블/큐브/방해물이 잘 보임)
+                obs_idx = min(25, T - 1)
+                obs_frame = img_l[obs_idx]
+                bright_mean = float(np.mean(obs_frame))
+                if bright_mean < 15.0 or bright_mean > 245.0:
+                    warnings.append(f"{fname}: abnormal brightness ({bright_mean:.1f})")
+
+                # 그리퍼 물리 사이클 검사 (deg): No-Cube가 아닌 경우에만 후반부 개방 확인
+                if not is_no_cube:
+                    grip_deg = np.degrees(qpos[:, 5])
+                    min_grip = float(np.min(grip_deg))
+                    max_grip_late = float(np.max(grip_deg[len(grip_deg) // 2 :]))
+                    if min_grip >= 25.0:
+                        warnings.append(f"{fname}: gripper never closed firmly (min={min_grip:.1f}°)")
+                    if max_grip_late <= 45.0:
+                        warnings.append(f"{fname}: gripper never opened in place phase (max_late={max_grip_late:.1f}°)")
+
+                if (not is_no_cube) and np.isfinite(stereo_err) and stereo_err > 20.0:
+                    warnings.append(f"{fname}: high stereo error ({stereo_err:.1f}mm)")
+
+                records.append(
+                    {
+                        "fname": fname,
+                        "fpath": fpath,
+                        "steps": T,
+                        "x": x_m,
+                        "y": y_m,
+                        "r": r_m,
+                        "theta": theta_deg,
+                        "search": search_trig,
+                        "no_cube": is_no_cube,
+                        "stereo_err": stereo_err,
+                        "bright_mean": bright_mean,
+                        "obs_idx": obs_idx,
+                    }
+                )
+        except Exception as e:
+            warnings.append(f"{fname}: failed to read ({e})")
+
+    if not records:
+        print("❌ [ERROR] No valid episodes could be parsed.")
+        return
+
+    xs = np.array([r["x"] for r in records])
+    ys = np.array([r["y"] for r in records])
+    rs = np.array([r["r"] for r in records])
+    thetas = np.array([r["theta"] for r in records])
+    steps = np.array([r["steps"] for r in records])
+    searches = np.array([r["search"] for r in records])
+    no_cubes = np.array([r["no_cube"] for r in records])
+    errs = np.array([r["stereo_err"] for r in records])
+    brights = np.array([r["bright_mean"] for r in records])
+
+    # 1. 분포 편향 리포트
+    valid_xy = np.isfinite(thetas) & (~no_cubes)
+    valid_err = np.isfinite(errs) & (~no_cubes)
+    n_valid = int(np.sum(valid_xy))
+    n_left = int(np.sum(thetas[valid_xy] < 0))
+    n_right = int(np.sum(thetas[valid_xy] >= 0))
+    n_y_neg20 = int(np.sum(ys[valid_xy] < -0.20))
+    n_y_pos20 = int(np.sum(ys[valid_xy] > 0.20))
+
+    print(f"  • Valid Episodes:    {len(records)} / {len(hdf5_files)}")
+    print(f"  • No-Cube Demos:     {int(no_cubes.sum())} / {len(records)}")
+    print(f"  • Episode Steps:     min={steps.min()}, mean={steps.mean():.1f}, max={steps.max()}")
+    print(f"  • Frame Brightness:  min={brights.min():.1f}, mean={brights.mean():.1f}, max={brights.max():.1f}")
+    print(f"  • Active Search:     {int(searches.sum())} / {len(records)} ({searches.mean()*100:.1f}%)")
+    if valid_err.any():
+        print(f"  • Stereo Error (mm): mean={np.mean(errs[valid_err]):.2f}mm, max={np.max(errs[valid_err]):.2f}mm")
+
+    if n_valid > 0:
+        print("\n[Spatial & Angular Distribution]")
+        print(f"  • Left (Theta < 0°): {n_left} ({n_left/n_valid*100:.1f}%) | Right (Theta >= 0°): {n_right} ({n_right/n_valid*100:.1f}%)")
+        print(f"  • Extreme Edges:     Y < -0.20m: {n_y_neg20}개 | Y > +0.20m: {n_y_pos20}개")
+        print(f"  • Radius Range (m):  [{rs[valid_xy].min():.3f}, {rs[valid_xy].max():.3f}] (mean={rs[valid_xy].mean():.3f})")
+        print(f"  • Angle Range (deg): [{thetas[valid_xy].min():+.1f}°, {thetas[valid_xy].max():+.1f}°]")
+
+        bins = [(-60, -35), (-35, -15), (-15, 15), (15, 35), (35, 60)]
+        bin_strs = []
+        for lo, hi in bins:
+            cnt = int(np.sum((thetas[valid_xy] >= lo) & (thetas[valid_xy] < hi)))
+            bin_strs.append(f"[{lo:+d}°,{hi:+d}°): {cnt}")
+        print("  • Angle Bins:        " + " | ".join(bin_strs))
+
+    print(f"\n[Warnings ({len(warnings)})]")
+    if warnings:
+        for w in warnings[:20]:
+            print(f"  ⚠️  {w}")
+        if len(warnings) > 20:
+            print(f"  ... and {len(warnings) - 20} more warnings")
     else:
-        if args.episode >= 0:
-            target_file = os.path.join(args.dir, f"episode_{args.episode:04d}.hdf5")
-            if not os.path.exists(target_file):
-                print(f"[ERROR] {target_file} 파일을 찾을 수 없습니다.")
-                return
-        else:
-            target_file = files[-1]
-        visualize_episode(target_file, show_window=show_win)
+        print("  ✅ No integrity, brightness, or gripper warnings found.")
+
+    # 2. 분포 시각화 PNG (2x2)
+    fig, axes = plt.subplots(2, 2, figsize=(13, 10))
+    fig.suptitle(f"Dataset Distribution & Quality: {os.path.basename(data_dir)} (N={len(records)})", fontsize=14, fontweight="bold")
+
+    # (1) 2D Workspace Scatter
+    ax = axes[0, 0]
+    if n_valid > 0:
+        ax.scatter(xs[~searches & valid_xy], ys[~searches & valid_xy], c="tab:blue", label="Direct Pick", alpha=0.8, s=45)
+        ax.scatter(xs[searches & valid_xy], ys[searches & valid_xy], c="tab:orange", label="Active Search", alpha=0.8, s=45)
+        ax.axhline(0.20, color="gray", linestyle="--", linewidth=0.9, alpha=0.7)
+        ax.axhline(-0.20, color="red", linestyle="--", linewidth=0.9, alpha=0.7, label="Y = -0.20m threshold")
+        ax.axhline(0.0, color="black", linestyle=":", linewidth=0.8, alpha=0.5)
+    ax.set_title("Cube Spawn Workspace (X vs Y)")
+    ax.set_xlabel("X [m]")
+    ax.set_ylabel("Y [m] (+Left / -Right in World)")
+    ax.grid(True, alpha=0.3)
+    ax.legend(fontsize=8)
+
+    # (2) Angle Histogram
+    ax = axes[0, 1]
+    if n_valid > 0:
+        ax.hist(thetas[valid_xy], bins=np.linspace(-60, 60, 13), color="steelblue", edgecolor="black", alpha=0.85)
+        ax.axvline(0.0, color="red", linestyle="--", linewidth=1.2)
+    ax.set_title(f"Angle Distribution (Left={n_left}, Right={n_right})")
+    ax.set_xlabel("Theta [deg]")
+    ax.set_ylabel("Episode Count")
+    ax.grid(True, alpha=0.3)
+
+    # (3) Radius Histogram
+    ax = axes[1, 0]
+    if n_valid > 0:
+        ax.hist(rs[valid_xy], bins=10, color="seagreen", edgecolor="black", alpha=0.85)
+    ax.set_title("Radius Distribution (R [m])")
+    ax.set_xlabel("R [m]")
+    ax.set_ylabel("Episode Count")
+    ax.grid(True, alpha=0.3)
+
+    # (4) Episode Steps vs Stereo Error
+    ax = axes[1, 1]
+    if valid_err.any():
+        ax.scatter(steps[valid_err], errs[valid_err], c="purple", alpha=0.75, s=40)
+        ax.axhline(10.0, color="orange", linestyle="--", linewidth=0.9, label="10mm")
+        ax.set_ylabel("Stereo Error [mm]")
+        ax.legend(fontsize=8)
+    else:
+        ax.hist(steps, bins=12, color="purple", edgecolor="black", alpha=0.8)
+        ax.set_ylabel("Count")
+    ax.set_title("Episode Length vs Stereo Error")
+    ax.set_xlabel("Total Timesteps (50Hz)")
+    ax.grid(True, alpha=0.3)
+
+    def _next_unique_path(path):
+        if not os.path.exists(path):
+            return path
+        stem, ext = os.path.splitext(path)
+        ver = 2
+        while os.path.exists(f"{stem}_{ver}{ext}"):
+            ver += 1
+        return f"{stem}_{ver}{ext}"
+
+    plt.tight_layout()
+    dist_path = _next_unique_path(os.path.join(out_dir, "dataset_distribution.png"))
+    plt.savefig(dist_path, dpi=140)
+    plt.close(fig)
+
+    # 3. 도메인 랜덤화 썸네일 몽타주
+    sample_indices = np.linspace(0, len(records) - 1, min(max_montage, len(records)), dtype=int)
+    n_show = len(sample_indices)
+    cols = 4
+    rows = int(np.ceil(n_show / cols))
+    fig_m, axes_m = plt.subplots(rows, cols, figsize=(16, 2.6 * rows))
+    axes_m = np.atleast_2d(axes_m)
+    fig_m.suptitle(f"Domain Randomization Montage (cam_left @ obs frame, {n_show} samples)", fontsize=14, fontweight="bold")
+
+    for plot_i, rec_idx in enumerate(sample_indices):
+        r = plot_i // cols
+        c = plot_i % cols
+        rec = records[rec_idx]
+        with h5py.File(rec["fpath"], "r") as root:
+            frame = root["observations/images/cam_left"][rec["obs_idx"]]
+        axes_m[r, c].imshow(frame)
+        title_str = (
+            f"{rec['fname'].replace('.hdf5', '')} | NO-CUBE"
+            if rec["no_cube"]
+            else f"{rec['fname'].replace('.hdf5', '')} | th={rec['theta']:+.0f}° | S={rec['search']}"
+        )
+        axes_m[r, c].set_title(title_str, fontsize=8.5)
+        axes_m[r, c].axis("off")
+
+    for empty_i in range(n_show, rows * cols):
+        axes_m[empty_i // cols, empty_i % cols].axis("off")
+
+    plt.tight_layout()
+    montage_path = _next_unique_path(os.path.join(out_dir, "domain_randomization_montage.png"))
+    plt.savefig(montage_path, dpi=130)
+    plt.close(fig_m)
+
+    print("\n[Saved Visual Reports]")
+    print(f"  • Distribution Graph:  {dist_path}")
+    print(f"  • Randomization Grid:  {montage_path}")
+    print("=" * 80 + "\n")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Inspect SO-101 Active Search HDF5 Dataset")
+    parser.add_argument("--env", type=str, default="domain_rand", help="Dataset environment preset name")
+    parser.add_argument("--dir", "--data_dir", dest="dir", type=str, default=None, help="Optional explicit HDF5 dataset directory")
+    parser.add_argument("--out_dir", type=str, default=None, help="Output directory for PNG reports")
+    parser.add_argument("--max_montage", type=int, default=20, help="Max episodes in visual montage")
+    args = parser.parse_args()
+
+    target_dir = args.dir if args.dir else os.path.join(WORKSPACE_DIR, "Robot_Arm_Project/data/so101_active_search", args.env)
+    report_dir = args.out_dir if args.out_dir else os.path.join(target_dir, "inspect_report")
+    inspect_dataset(target_dir, report_dir, max_montage=args.max_montage)

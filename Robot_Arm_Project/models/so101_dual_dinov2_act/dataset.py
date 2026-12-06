@@ -2,13 +2,69 @@
 
 import glob
 import os
+from io import BytesIO
 from typing import Tuple
 import h5py
 import numpy as np
+from PIL import Image
 import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 import torchvision.transforms as transforms
+
+
+class WebcamDegradation:
+    """실물 USB 웹캠 특유의 저대비 톤 커브, 미세 비네팅, 센서 노이즈, MJPEG 압축 열화 모사."""
+
+    def __init__(self, p: float = 0.50, jpeg_quality=(65, 92), noise_std=(0.008, 0.024)):
+        self.p = float(p)
+        self.jpeg_quality = jpeg_quality
+        self.noise_std = noise_std
+
+    def __call__(self, img: torch.Tensor) -> torch.Tensor:
+        if np.random.rand() >= self.p:
+            return img
+
+        out = img
+        _, h, w = out.shape
+
+        # 1) 실물 웹캠 톤 커브 (약한 저대비 + 쿨톤 화이트밸런스)
+        if np.random.rand() < 0.75:
+            gamma = float(np.random.uniform(0.92, 1.12))
+            lift = float(np.random.uniform(0.01, 0.05))
+            gain = float(np.random.uniform(0.88, 1.02))
+            out = (out.clamp(1e-4, 1.0).pow(gamma) * gain + lift).clamp(0.0, 1.0)
+            wb = torch.tensor(
+                [np.random.uniform(0.93, 1.02), np.random.uniform(0.97, 1.02), np.random.uniform(0.98, 1.07)],
+                dtype=out.dtype,
+                device=out.device,
+            ).view(3, 1, 1)
+            out = (out * wb).clamp(0.0, 1.0)
+
+        # 2) 렌즈 비네팅 (가장자리 감쇠)
+        if np.random.rand() < 0.65:
+            yy = torch.linspace(-1.0, 1.0, h, device=out.device, dtype=out.dtype).view(1, h, 1)
+            xx = torch.linspace(-1.0, 1.0, w, device=out.device, dtype=out.dtype).view(1, 1, w)
+            r2 = (xx * xx + yy * yy) * 0.5
+            vig_strength = float(np.random.uniform(0.06, 0.18))
+            out = (out * (1.0 - vig_strength * r2).clamp(0.7, 1.0)).clamp(0.0, 1.0)
+
+        # 3) CMOS 센서 가우시안 노이즈
+        if np.random.rand() < 0.80:
+            std = float(np.random.uniform(*self.noise_std))
+            out = (out + torch.randn_like(out) * std).clamp(0.0, 1.0)
+
+        # 4) MJPEG 재압축 아티팩트
+        if np.random.rand() < 0.65:
+            q = int(np.random.randint(self.jpeg_quality[0], self.jpeg_quality[1] + 1))
+            arr = (out.permute(1, 2, 0).cpu().numpy() * 255.0).round().astype(np.uint8)
+            buf = BytesIO()
+            Image.fromarray(arr).save(buf, format="JPEG", quality=q)
+            buf.seek(0)
+            dec = np.asarray(Image.open(buf).convert("RGB"), dtype=np.float32) / 255.0
+            out = torch.from_numpy(dec).permute(2, 0, 1).to(dtype=img.dtype, device=img.device)
+
+        return out
 
 
 class HorizontalMotionBlur:
@@ -38,7 +94,7 @@ def _detect_red_mask(img_rgb: torch.Tensor) -> torch.Tensor:
 
 
 class RedProtectedBorderErasing:
-    """기법 A: 빨간 큐브 및 하단 중앙 그리퍼를 보호하면서 화면 상단/좌우 외곽에 무작위 사각형 마스킹."""
+    """기법 A: 빨간 큐브만 보호하면서 화면 상단/좌우 외곽에 무작위 사각형 마스킹 (하단 그리퍼 보호 제거)."""
 
     def __init__(self, p: float = 0.35, area_range=(0.02, 0.10)):
         self.p = float(p)
@@ -71,9 +127,6 @@ class RedProtectedBorderErasing:
             y1 = min(h, y0 + eh)
             x1 = min(w, x0 + ew)
 
-            # 하단 중앙 그리퍼 영역 보호
-            if y1 > int(h * 0.65) and x1 > int(w * 0.30) and x0 < int(w * 0.70):
-                continue
             # 빨간 물체 보호 (단 1픽셀도 덮지 않음)
             if red_mask[y0:y1, x0:x1].any():
                 continue
@@ -159,6 +212,7 @@ class DualEyesEpisodicDataset(Dataset):
         if self.is_train:
             self.pre_norm_transform = transforms.Compose([
                 transforms.ColorJitter(brightness=0.25, contrast=0.25, saturation=0.25, hue=0.04),
+                WebcamDegradation(p=0.55),
                 HorizontalMotionBlur(kernels=(5, 7, 9), p=0.30),
                 transforms.RandomApply([transforms.GaussianBlur(kernel_size=3, sigma=(0.1, 1.0))], p=0.20),
                 transforms.Resize(self.image_size, interpolation=transforms.InterpolationMode.BICUBIC, antialias=True),
@@ -304,11 +358,11 @@ class DualEyesEpisodicDataset(Dataset):
                 cam_patch_masks.append(p_mask)
                 cam_images.append(self.normalize(img_pre))
 
-            # 양안 텐서 결합 (num_cam, 3, H, W) 및 (num_cam, H_p, W_p)
+            # 양안 텐서 결합 (num_cam, 3, H, W), (num_cam, H_p, W_p), 카메라별 보임 정답 (num_cam,)
             image_data = torch.stack(cam_images, dim=0)
             patch_mask_data = torch.stack(cam_patch_masks, dim=0)
             gt_heatmap_data = torch.stack(cam_gt_heatmaps, dim=0)
-            gt_vis_data = gt_heatmap_data.max().float()
+            gt_vis_data = gt_heatmap_data.flatten(1).max(dim=1).values.float()
 
             # 3. start_ts 부터 미래 chunk_size 스텝 액션 슬라이싱
             end_ts = start_ts + self.chunk_size

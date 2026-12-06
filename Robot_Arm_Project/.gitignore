@@ -18,7 +18,9 @@ ckpt/**/*.safetensors
 ckpt/**/*.onnx
 ckpt/**/*.pkl
 !ckpt/**/.gitkeep
-!ckpt/**/*.csv
+ckpt/**/*.csv
+ckpt/**/*.png
+!ckpt/so101_active_search/real_wall_twin_aligned/state_act_benchmark.csv
 *.ckpt
 *.pt
 *.pth

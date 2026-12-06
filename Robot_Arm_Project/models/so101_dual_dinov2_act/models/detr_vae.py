@@ -1,5 +1,6 @@
 """양안(Dual Eyes) 카메라 및 DINOv2 백본 기반 ACT (DETR-VAE) 아키텍처."""
 
+import math
 import numpy as np
 import torch
 from torch import nn
@@ -73,8 +74,18 @@ class DETRVAE(nn.Module):
         self.backbone = backbone
         self.input_proj_robot_state = nn.Linear(state_dim, hidden_dim)
 
-        # 보조 헤드: 15x20 패치별 큐브 위치 히트맵 + MaxPool 큐브 보임 확률 (input_proj 직후 분기)
-        self.cube_heatmap_head = nn.Conv2d(hidden_dim, 1, kernel_size=1)
+        # 보조 헤드 (v4): 동결 DINOv2 패치 특징(384-D)에 직결하여 시뮬 배경 과적합 차단
+        self.cube_heatmap_head = nn.Conv2d(backbone.num_channels, 1, kernel_size=1)
+        # Spatial Softmax 온도 파라미터 beta (초기값 1.5, softplus로 양수 보장)
+        self.heatmap_temp_raw = nn.Parameter(torch.tensor(math.log(math.exp(1.5) - 1.0), dtype=torch.float32))
+        # 큐브 요약 토큰용 좌표/보임 투영 MLP ([p_vis, u, v] -> hidden_dim, 마지막 층 0 초기화)
+        self.cube_coord_proj = nn.Sequential(
+            nn.Linear(3, hidden_dim // 4),
+            nn.ReLU(inplace=True),
+            nn.Linear(hidden_dim // 4, hidden_dim),
+        )
+        nn.init.zeros_(self.cube_coord_proj[-1].weight)
+        nn.init.zeros_(self.cube_coord_proj[-1].bias)
         self.last_aux = None
 
         # CVAE 인코더 파라미터
@@ -84,20 +95,25 @@ class DETRVAE(nn.Module):
         self.latent_proj = nn.Linear(hidden_dim, latent_dim * 2)
         self.register_buffer("pos_table", get_sinusoid_encoding_table(1 + 1 + num_queries, hidden_dim))
 
-        # 디코더 잠재 변수 투영 및 위치 임베딩
+        # 디코더 잠재 변수 / 로봇 상태 / 카메라별 큐브 요약 토큰 위치 임베딩
         self.latent_out_proj = nn.Linear(latent_dim, hidden_dim)
-        self.additional_pos_embed = nn.Embedding(2, hidden_dim)
+        num_extra = len(self.camera_names)
+        self.additional_pos_embed = nn.Embedding(2 + num_extra, hidden_dim)
+        with torch.no_grad():
+            self.additional_pos_embed.weight[2:].zero_()
 
-    def forward(self, qpos, image, actions=None, is_pad=None, patch_mask=None):
+    def forward(self, qpos, image, actions=None, is_pad=None, patch_mask=None, gt_vis_per_cam=None):
         """
         qpos: (bs, 6)
         image: (bs, num_cam, 3, H, W)
         actions: (bs, chunk_size, 6) - 학습 시에만 제공
         is_pad: (bs, chunk_size) - 마스크
         patch_mask: (bs, num_cam, H_p, W_p) bool - True인 배경 패치 토큰 마스킹 (학습 전용)
+        gt_vis_per_cam: (bs, num_cam) float - 카메라별 큐브 보임 정답 (학습 시 오탐 대비 주입용)
         """
         is_training = actions is not None
         bs = qpos.shape[0]
+        device = qpos.device
 
         # 1. CVAE 인코더 (학습 시: 액션 시퀀스를 잠재 변수 z로 압축 / 추론 시: z=0)
         if is_training:
@@ -108,7 +124,7 @@ class DETRVAE(nn.Module):
             encoder_input = torch.cat([cls_embed, qpos_embed, action_embed], axis=1)
             encoder_input = encoder_input.permute(1, 0, 2)
 
-            cls_joint_is_pad = torch.full((bs, 2), False).to(qpos.device)
+            cls_joint_is_pad = torch.full((bs, 2), False).to(device)
             is_pad_full = torch.cat([cls_joint_is_pad, is_pad], axis=1)
 
             pos_embed = self.pos_table.clone().detach().permute(1, 0, 2)
@@ -122,48 +138,122 @@ class DETRVAE(nn.Module):
             latent_input = self.latent_out_proj(latent_sample)
         else:
             mu = logvar = None
-            latent_sample = torch.zeros([bs, self.latent_dim], dtype=torch.float32, device=qpos.device)
+            latent_sample = torch.zeros([bs, self.latent_dim], dtype=torch.float32, device=device)
             latent_input = self.latent_out_proj(latent_sample)
 
-        # 2. 멀티카메라(좌/우 양안) 특징 추출 및 너비(Width) 축 결합
-        # 위치 임베딩도 함께 너비 축으로 이어붙여 트랜스포머 시퀀스 상에서 카메라별 위치가 명확히 구분됨
+        # 2. 멀티카메라(좌/우 양안) 특징 추출 + 동결 384-D 직결 히트맵 + Spatial Softmax 큐브 요약 토큰
         all_cam_features = []
         all_cam_pos = []
         all_cam_heatmaps = []
+        all_cam_vis_logits = []
+        all_cam_cube_tokens = []
+        all_cam_uv = []
+
+        beta = F.softplus(self.heatmap_temp_raw).clamp(min=0.5, max=10.0)
+        gx = gy = None
+
         for cam_id in range(len(self.camera_names)):
             features, pos = self.backbone(image[:, cam_id])
-            features = features[0]
+            features = features[0]  # (bs, 384, H_p, W_p)
             pos = pos[0]
-            proj_feat = self.input_proj(features)
+            proj_feat = self.input_proj(features)  # (bs, hidden_dim, H_p, W_p)
             all_cam_features.append(proj_feat)
             all_cam_pos.append(pos)
-            # (bs, 1, H_p, W_p) -> (bs, H_p, W_p)
-            all_cam_heatmaps.append(self.cube_heatmap_head(proj_feat).squeeze(1))
 
-        # 보조 출력: (bs, num_cam, H_p, W_p) 히트맵 로짓 & 전체 패치 MaxPool 보임 로짓 (bs,)
-        heatmap_logits = torch.stack(all_cam_heatmaps, dim=1)
-        vis_logit = heatmap_logits.flatten(1).max(dim=1).values
+            # 동결 백본 출력(384-D)에서 직접 15x20 큐브 히트맵 로짓 예측
+            hm_logit = self.cube_heatmap_head(features).squeeze(1)  # (bs, H_p, W_p)
+            all_cam_heatmaps.append(hm_logit)
+            cam_vis_logit = hm_logit.flatten(1).max(dim=1).values  # (bs,)
+            all_cam_vis_logits.append(cam_vis_logit)
+
+            _, hp, wp = hm_logit.shape
+            if gx is None or gx.shape != (hp, wp):
+                xs = torch.linspace(-1.0 + 1.0 / wp, 1.0 - 1.0 / wp, wp, device=device, dtype=hm_logit.dtype)
+                ys = torch.linspace(-1.0 + 1.0 / hp, 1.0 - 1.0 / hp, hp, device=device, dtype=hm_logit.dtype)
+                gy, gx = torch.meshgrid(ys, xs, indexing="ij")  # (H_p, W_p)
+
+            # hm_logit은 detach하여 액션 손실이 히트맵 위치 예측을 망치지 못하도록 차단
+            hm_det = hm_logit.detach()
+            attn_map = F.softmax(beta * hm_det.flatten(1), dim=1).view(bs, 1, hp, wp)
+            p_vis = torch.sigmoid(hm_det.flatten(1).max(dim=1).values)  # (bs,)
+            u = (attn_map[:, 0] * gx).sum(dim=(1, 2))  # (bs,)
+            v = (attn_map[:, 0] * gy).sum(dim=(1, 2))  # (bs,)
+            all_cam_uv.append(torch.stack([u, v], dim=-1))
+
+            # proj_feat 경로는 gradient 유지 (파지에 필요한 큐브 특징 학습)
+            cube_feat = (attn_map * proj_feat).sum(dim=(2, 3))  # (bs, hidden_dim)
+
+            # 학습 전용: 지름길 학습 방지 + 이상치/오탐 대비 정규화
+            if self.training:
+                # 1) (u, v) 기본 가우시안 노이즈(±0.05) + 5% 확률 큰 이상치 노이즈(±0.25)
+                u_noise = torch.randn_like(u) * 0.05
+                v_noise = torch.randn_like(v) * 0.05
+                outlier_mask = torch.rand_like(u) < 0.05
+                u_noise = torch.where(outlier_mask, torch.randn_like(u) * 0.25, u_noise)
+                v_noise = torch.where(outlier_mask, torch.randn_like(v) * 0.25, v_noise)
+                u_in = (u + u_noise).clamp(-1.0, 1.0)
+                v_in = (v + v_noise).clamp(-1.0, 1.0)
+                p_vis_in = p_vis
+
+                # 2) 오탐(False Positive) 대비: 큐브 없는 프레임 중 12% 확률로 가짜 큐브 신호 주입
+                if gt_vis_per_cam is not None:
+                    fp_mask = (gt_vis_per_cam[:, cam_id] < 0.5) & (torch.rand(bs, device=device) < 0.12)
+                    if fp_mask.any():
+                        fake_p = torch.empty_like(p_vis_in).uniform_(0.60, 0.95)
+                        fake_u = torch.empty_like(u_in).uniform_(-0.90, 0.90)
+                        fake_v = torch.empty_like(v_in).uniform_(-0.90, 0.90)
+                        p_vis_in = torch.where(fp_mask, fake_p, p_vis_in)
+                        u_in = torch.where(fp_mask, fake_u, u_in)
+                        v_in = torch.where(fp_mask, fake_v, v_in)
+                        # 가짜 큐브 위치에 해당하는 무작위 배경 패치 특징으로 치환
+                        flat_proj = proj_feat.flatten(2)  # (bs, hidden_dim, H_p*W_p)
+                        rand_idx = torch.randint(0, hp * wp, (bs,), device=device)
+                        rand_feat = flat_proj[torch.arange(bs, device=device), :, rand_idx]
+                        cube_feat = torch.where(fp_mask.unsqueeze(-1), rand_feat, cube_feat)
+
+                coord_vec = torch.stack([p_vis_in, u_in, v_in], dim=-1)
+                cube_tok = cube_feat + self.cube_coord_proj(coord_vec)
+
+                # 3) 미탐(False Negative) 및 지름길 방지: 15% 확률로 큐브 요약 토큰 전체 0 마스킹
+                drop_mask = torch.rand(bs, 1, device=device) < 0.15
+                cube_tok = torch.where(drop_mask, torch.zeros_like(cube_tok), cube_tok)
+            else:
+                coord_vec = torch.stack([p_vis, u, v], dim=-1)
+                cube_tok = cube_feat + self.cube_coord_proj(coord_vec)
+
+            all_cam_cube_tokens.append(cube_tok)
+
+        # 보조 출력: 카메라별 히트맵/보임 로짓 + 양안 통합 MaxPool 보임 로짓(배포 호환)
+        heatmap_logits = torch.stack(all_cam_heatmaps, dim=1)  # (bs, num_cam, H_p, W_p)
+        vis_logits_per_cam = torch.stack(all_cam_vis_logits, dim=1)  # (bs, num_cam)
+        vis_logit = vis_logits_per_cam.max(dim=1).values  # (bs,)
+        cube_uv = torch.stack(all_cam_uv, dim=1)  # (bs, num_cam, 2)
         self.last_aux = {
             "heatmap_logits": heatmap_logits,
+            "vis_logits_per_cam": vis_logits_per_cam,
             "vis_logit": vis_logit,
+            "cube_uv": cube_uv,
+            "beta": float(beta.detach().item()),
         }
 
         src = torch.cat(all_cam_features, axis=3)
         pos = torch.cat(all_cam_pos, axis=3)
         proprio_input = self.input_proj_robot_state(qpos)
+        extra_tokens = torch.stack(all_cam_cube_tokens, dim=0)  # (num_cam, bs, hidden_dim)
 
         transformer_mask = None
         if self.training and patch_mask is not None:
-            # patch_mask: (bs, num_cam, H_p, W_p) -> width 축 결합 후 [latent(F), proprio(F), patches...]
+            # patch_mask: (bs, num_cam, H_p, W_p) -> width 축 결합 후 [latent, proprio, cube_L, cube_R, patches...]
             cat_mask = torch.cat([patch_mask[:, c] for c in range(patch_mask.shape[1])], dim=2)
-            flat_patch_mask = cat_mask.flatten(1).to(dtype=torch.bool, device=qpos.device)
-            prefix_mask = torch.zeros((bs, 2), dtype=torch.bool, device=qpos.device)
+            flat_patch_mask = cat_mask.flatten(1).to(dtype=torch.bool, device=device)
+            prefix_mask = torch.zeros((bs, 2 + len(self.camera_names)), dtype=torch.bool, device=device)
             transformer_mask = torch.cat([prefix_mask, flat_patch_mask], dim=1)
 
         # 3. DETR 트랜스포머 디코더 (미래 액션 청크 일괄 예측)
         hs = self.transformer(
             src, transformer_mask, self.query_embed.weight, pos,
-            latent_input, proprio_input, self.additional_pos_embed.weight
+            latent_input, proprio_input, self.additional_pos_embed.weight,
+            extra_tokens=extra_tokens,
         )[0]
 
         a_hat = self.action_head(hs)

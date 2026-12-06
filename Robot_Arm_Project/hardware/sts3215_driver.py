@@ -17,9 +17,15 @@ class STS3215Driver:
     INST_ACTION = 0x05
     INST_SYNC_WRITE = 0x83
 
-    # 레지스터 주소
+    # 레지스터 주소 (EEPROM / RAM)
     ADDR_ID = 5
     ADDR_BAUDRATE = 6
+    ADDR_MAX_TORQUE_LIMIT = 16
+    ADDR_UNLOADING_CONDITION = 19
+    ADDR_PROTECTION_CURRENT = 28
+    ADDR_PROTECTIVE_TORQUE = 34
+    ADDR_PROTECTION_TIME = 35
+    ADDR_OVERLOAD_TORQUE = 36
     ADDR_TORQUE_ENABLE = 40
     ADDR_ACC = 41
     ADDR_GOAL_POSITION = 42
@@ -31,17 +37,21 @@ class STS3215Driver:
     ADDR_PRESENT_LOAD = 60
     ADDR_PRESENT_VOLTAGE = 62
     ADDR_PRESENT_TEMPERATURE = 63
+    ADDR_SERVO_STATUS = 65
     ADDR_MOVING = 66
+    ADDR_PRESENT_CURRENT = 69
 
     # STS3215 특성
     RESOLUTION = 4096  # 0 ~ 4095 (12-bit)
     CENTER_POSITION = 2048
+    CURRENT_SCALE_MA = 6.5
 
     def __init__(self, port: str, baudrate: int = 1000000, timeout: float = 0.05):
         self.port = port
         self.baudrate = baudrate
         self.timeout = timeout
         self.ser: Optional[serial.Serial] = None
+        self.last_packet_error: int = 0
 
     def connect(self) -> bool:
         """시리얼 포트 연결"""
@@ -81,6 +91,13 @@ class STS3215Driver:
         val = servo_id + length + instruction + sum(params)
         return (~val) & 0xFF
 
+    @staticmethod
+    def decode_sign_magnitude(raw: int, sign_bit: int) -> int:
+        """STS3215 sign-magnitude 레지스터 디코딩 (speed/current: bit 15, load: bit 10)."""
+        mask = (1 << sign_bit) - 1
+        mag = raw & mask
+        return -mag if (raw & (1 << sign_bit)) else mag
+
     def _send_packet(self, servo_id: int, instruction: int, params: List[int]) -> bool:
         """패킷 구성 후 시리얼 전송"""
         if not self.ser or not self.ser.is_open:
@@ -93,6 +110,7 @@ class STS3215Driver:
 
     def _read_response(self, expected_id: int, expected_data_len: int = 0) -> Optional[List[int]]:
         """서보 모터 응답 수신 파싱"""
+        self.last_packet_error = 0
         if not self.ser or not self.ser.is_open:
             return None
 
@@ -118,6 +136,8 @@ class STS3215Driver:
 
         if expected_id != 0xFE and res_id != expected_id:
             return None
+        if length < 2 or length > 64 or (expected_data_len > 0 and length != expected_data_len + 2):
+            return None
 
         # 데이터(length - 2 바이트) 및 체크섬(1 바이트) 읽기
         data_len = length - 2
@@ -133,6 +153,7 @@ class STS3215Driver:
         if calc_check != checksum:
             return None
 
+        self.last_packet_error = int(err)
         return params
 
     def ping(self, servo_id: int) -> bool:
@@ -167,6 +188,155 @@ class STS3215Driver:
         self.ser.flush()
         return ok
 
+    def read_byte(self, servo_id: int, addr: int) -> Optional[int]:
+        """지정 주소에서 1바이트 레지스터 읽기."""
+        if not self.ser or not self.ser.is_open:
+            return None
+        self.ser.flushInput()
+        self._send_packet(servo_id, self.INST_READ, [addr & 0xFF, 1])
+        res = self._read_response(servo_id, expected_data_len=1)
+        if res and len(res) == 1:
+            return int(res[0])
+        return None
+
+    def read_word(self, servo_id: int, addr: int) -> Optional[int]:
+        """지정 주소에서 2바이트(Little-endian) 레지스터 읽기."""
+        if not self.ser or not self.ser.is_open:
+            return None
+        self.ser.flushInput()
+        self._send_packet(servo_id, self.INST_READ, [addr & 0xFF, 2])
+        res = self._read_response(servo_id, expected_data_len=2)
+        if res and len(res) == 2:
+            return int(res[0] | (res[1] << 8))
+        return None
+
+    def write_byte(self, servo_id: int, addr: int, value: int) -> bool:
+        """지정 주소에 1바이트 레지스터 쓰기."""
+        if not self.ser or not self.ser.is_open:
+            return False
+        self.ser.flushInput()
+        ok = self._send_packet(servo_id, self.INST_WRITE, [addr & 0xFF, int(value) & 0xFF])
+        self.ser.flush()
+        return ok
+
+    def write_word(self, servo_id: int, addr: int, value: int) -> bool:
+        """지정 주소에 2바이트(Little-endian) 레지스터 쓰기."""
+        if not self.ser or not self.ser.is_open:
+            return False
+        val = int(value) & 0xFFFF
+        self.ser.flushInput()
+        ok = self._send_packet(servo_id, self.INST_WRITE, [addr & 0xFF, val & 0xFF, (val >> 8) & 0xFF])
+        self.ser.flush()
+        return ok
+
+    def read_torque_limit(self, servo_id: int) -> Optional[float]:
+        """RAM 토크 상한(addr 48, 0~1000 -> 0.0~1.0) 읽기."""
+        val = self.read_word(servo_id, self.ADDR_TORQUE_LIMIT)
+        if val is None:
+            return None
+        return max(0.0, min(1.0, (val & 0x03FF) / 1000.0))
+
+    def set_torque_limits(
+        self,
+        id_limit_dict: Dict[int, float],
+        verify: bool = False,
+    ) -> Dict[int, bool]:
+        """여러 서보 모터의 최대 출력 토크 비율을 순차 제한 및 선택적 검증."""
+        results: Dict[int, bool] = {}
+        for sid, ratio in id_limit_dict.items():
+            target = max(0.0, min(1.0, float(ratio)))
+            ok = self.set_torque_limit(sid, target)
+            time.sleep(0.005)
+            if verify and ok:
+                rb = self.read_torque_limit(sid)
+                if rb is None or abs(rb - target) > 0.03:
+                    # 1회 재시도
+                    self.set_torque_limit(sid, target)
+                    time.sleep(0.008)
+                    rb = self.read_torque_limit(sid)
+                ok = (rb is not None) and (abs(rb - target) <= 0.03)
+            results[sid] = bool(ok)
+        return results
+
+    def read_protection_config(self, servo_id: int) -> Optional[Dict[str, int]]:
+        """EEPROM 과부하·토크·전류 보호 설정 레지스터 읽기."""
+        max_tl = self.read_word(servo_id, self.ADDR_MAX_TORQUE_LIMIT)
+        unload = self.read_byte(servo_id, self.ADDR_UNLOADING_CONDITION)
+        prot_cur = self.read_word(servo_id, self.ADDR_PROTECTION_CURRENT)
+        prot_trq = self.read_byte(servo_id, self.ADDR_PROTECTIVE_TORQUE)
+        prot_time = self.read_byte(servo_id, self.ADDR_PROTECTION_TIME)
+        ovld_trq = self.read_byte(servo_id, self.ADDR_OVERLOAD_TORQUE)
+        if any(v is None for v in (max_tl, unload, prot_cur, prot_trq, prot_time, ovld_trq)):
+            return None
+        return {
+            "max_torque_limit": int(max_tl),
+            "unloading_condition": int(unload),
+            "protection_current": int(prot_cur),
+            "protective_torque": int(prot_trq),
+            "protection_time": int(prot_time),
+            "overload_torque": int(ovld_trq),
+        }
+
+    def configure_eeprom_protection(
+        self,
+        servo_id: int,
+        max_torque_limit: int,
+        overload_torque: int,
+        protection_time_10ms: int,
+        protective_torque: int,
+        protection_current_raw: Optional[int] = None,
+        unloading_condition: Optional[int] = None,
+    ) -> bool:
+        """EEPROM 내장 과부하·최대토크 보호 설정 기록 후 read-back 검증 (토크 OFF 상태에서 수행)."""
+        if not self.ser or not self.ser.is_open:
+            return False
+
+        max_tl = max(100, min(1000, int(max_torque_limit)))
+        ovld = max(10, min(100, int(overload_torque)))
+        ptime = max(1, min(254, int(protection_time_10ms)))
+        ptrq = max(0, min(100, int(protective_torque)))
+
+        self.set_torque(servo_id, False)
+        time.sleep(0.02)
+        if not self.write_byte(servo_id, self.ADDR_LOCK, 0):
+            return False
+        time.sleep(0.02)
+
+        try:
+            self.write_word(servo_id, self.ADDR_MAX_TORQUE_LIMIT, max_tl)
+            time.sleep(0.01)
+            self.write_byte(servo_id, self.ADDR_OVERLOAD_TORQUE, ovld)
+            time.sleep(0.01)
+            self.write_byte(servo_id, self.ADDR_PROTECTION_TIME, ptime)
+            time.sleep(0.01)
+            self.write_byte(servo_id, self.ADDR_PROTECTIVE_TORQUE, ptrq)
+            time.sleep(0.01)
+            if protection_current_raw is not None:
+                self.write_word(servo_id, self.ADDR_PROTECTION_CURRENT, max(50, min(1023, int(protection_current_raw))))
+                time.sleep(0.01)
+            if unloading_condition is not None:
+                self.write_byte(servo_id, self.ADDR_UNLOADING_CONDITION, int(unloading_condition) & 0xFF)
+                time.sleep(0.01)
+        finally:
+            self.write_byte(servo_id, self.ADDR_LOCK, 1)
+            time.sleep(0.02)
+
+        rb = self.read_protection_config(servo_id)
+        if rb is None:
+            return False
+        if (
+            rb["max_torque_limit"] != max_tl
+            or rb["overload_torque"] != ovld
+            or rb["protection_time"] != ptime
+            or rb["protective_torque"] != ptrq
+        ):
+            return False
+        if protection_current_raw is not None and rb["protection_current"] != max(50, min(1023, int(protection_current_raw))):
+            return False
+        if unloading_condition is not None and rb["unloading_condition"] != (int(unloading_condition) & 0xFF):
+            return False
+        return True
+
     def set_all_torques(self, servo_ids: List[int], enable: bool):
         """여러 서보 모터의 토크 일괄 설정 (브로드캐스트 + 개별 확인사살)"""
         if not self.ser or not self.ser.is_open:
@@ -192,7 +362,7 @@ class STS3215Driver:
             time.sleep(0.02)
 
     def read_position(self, servo_id: int) -> Optional[int]:
-        """현재 모터 위치 (0 ~ 4095) 읽기"""
+        """현재 모터 위치 (0 ~ 4095, bit15 부호 해석 포함) 읽기"""
         if not self.ser or not self.ser.is_open:
             return None
         self.ser.flushInput()
@@ -200,7 +370,8 @@ class STS3215Driver:
         self._send_packet(servo_id, self.INST_READ, [self.ADDR_PRESENT_POSITION, 2])
         res = self._read_response(servo_id, expected_data_len=2)
         if res and len(res) == 2:
-            return res[0] | (res[1] << 8)  # Little-endian
+            pos_raw = res[0] | (res[1] << 8)
+            return self.decode_sign_magnitude(pos_raw, 15)
         return None
 
     def read_positions(self, servo_ids: List[int]) -> Dict[int, Optional[int]]:
@@ -257,25 +428,51 @@ class STS3215Driver:
         return self._send_packet(0xFE, self.INST_SYNC_WRITE, sync_params)
 
     def read_status(self, servo_id: int) -> Optional[Dict[str, Union[int, float]]]:
-        """모터 상태 상세 진단 (위치, 전압, 온도, 부하)"""
+        """모터 상태 상세 진단 (위치, 속도, 부하, 전압, 온도, 하드웨어 상태, 이동, 전류 15바이트 연속 읽기)."""
         if not self.ser or not self.ser.is_open:
             return None
         self.ser.flushInput()
-        # ADDR_PRESENT_POSITION(56)부터 8바이트 (pos 2B, spd 2B, load 2B, volt 1B, temp 1B)
-        self._send_packet(servo_id, self.INST_READ, [self.ADDR_PRESENT_POSITION, 8])
-        res = self._read_response(servo_id, expected_data_len=8)
-        if res and len(res) >= 8:
-            pos = res[0] | (res[1] << 8)
-            spd = res[2] | (res[3] << 8)
-            load = res[4] | (res[5] << 8)
+        # ADDR_PRESENT_POSITION(56) ~ ADDR_PRESENT_CURRENT+1(70) 총 15바이트 한 번에 읽기
+        self._send_packet(servo_id, self.INST_READ, [self.ADDR_PRESENT_POSITION, 15])
+        res = self._read_response(servo_id, expected_data_len=15)
+        if res and len(res) >= 15:
+            pos_raw = res[0] | (res[1] << 8)
+            pos = self.decode_sign_magnitude(pos_raw, 15)
+            speed_raw = res[2] | (res[3] << 8)
+            speed = self.decode_sign_magnitude(speed_raw, 15)
+            load_raw = res[4] | (res[5] << 8)
+            load = self.decode_sign_magnitude(load_raw, 10)
+            load_pct = abs(load) / 10.0
             volt = res[6] / 10.0  # 0.1V 단위
             temp = res[7]  # 섭씨 도
+            hw_status = int(res[9]) | int(self.last_packet_error)  # addr 65 + 응답 err 비트 결합
+            moving = res[10]  # ADDR_MOVING(66)
+            current_raw = res[13] | (res[14] << 8)
+            current_signed = self.decode_sign_magnitude(current_raw, 15)
+            current_signed_ma = current_signed * self.CURRENT_SCALE_MA
+            current_ma = abs(current_signed_ma)
             return {
                 "id": servo_id,
                 "position": pos,
-                "speed": spd,
+                "position_raw": pos_raw,
+                "speed": speed,
+                "speed_raw": speed_raw,
                 "load": load,
+                "load_raw": load_raw,
+                "load_pct": load_pct,
                 "voltage": volt,
                 "temperature": temp,
+                "hw_status": hw_status,
+                "moving": moving,
+                "current_raw": current_raw,
+                "current_signed_ma": current_signed_ma,
+                "current_ma": current_ma,
             }
         return None
+
+    def read_statuses(self, servo_ids: List[int]) -> Dict[int, Optional[Dict[str, Union[int, float]]]]:
+        """여러 모터의 상세 상태를 순차 읽기."""
+        statuses = {}
+        for sid in servo_ids:
+            statuses[sid] = self.read_status(sid)
+        return statuses
