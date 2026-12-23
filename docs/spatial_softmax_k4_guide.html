@@ -1,0 +1,1611 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Spatial Softmax &amp; K=4 범용 특징 추출 인터랙티브 가이드</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--background, #ffffff);
+    color: var(--foreground, #0f172a);
+    font-family: var(--font-sans, system-ui, -apple-system, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif);
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .ssm-wrap {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 20px 20px 40px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .ssm-topnav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--card, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 10px);
+    font-size: 12.5px;
+  }
+  .ssm-topnav a {
+    color: var(--primary, #2563eb);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .ssm-topnav a:hover { text-decoration: underline; }
+  .ssm-topnav-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .ssm-topnav-links a {
+    color: var(--muted-foreground, #475569);
+    font-weight: 500;
+  }
+  .ssm-topnav-links a:hover { color: var(--primary, #2563eb); }
+  .ssm-mono {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  }
+  .ssm-h1 {
+    font-size: 20px;
+    font-weight: 700;
+    margin: 0 0 6px 0;
+    letter-spacing: -0.02em;
+  }
+  .ssm-h2 {
+    font-size: 15px;
+    font-weight: 700;
+    margin: 0 0 8px 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ssm-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    font-size: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .ssm-muted { color: var(--muted-foreground, #64748b); }
+  .ssm-panel {
+    background: var(--card, #f8fafc);
+    color: var(--card-foreground, #0f172a);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 12px);
+    padding: 16px;
+  }
+  .ssm-lead {
+    background: var(--card, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-left: 4px solid var(--primary, #2563eb);
+    border-radius: var(--radius, 12px);
+    padding: 16px;
+  }
+  .ssm-lead p { margin: 0; }
+  .ssm-lead .ssm-tldr {
+    font-size: 15px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .ssm-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .ssm-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .ssm-stat-card {
+    background: var(--background, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 10px);
+    padding: 12px;
+  }
+  .ssm-stat-label {
+    font-size: 12px;
+    color: var(--muted-foreground, #64748b);
+    margin-bottom: 4px;
+  }
+  .ssm-stat-val {
+    font-size: 19px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .ssm-stat-sub {
+    font-size: 11.5px;
+    color: var(--muted-foreground, #64748b);
+    margin-top: 2px;
+  }
+  .ssm-bar-track {
+    height: 8px;
+    background: var(--muted, #e2e8f0);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 6px;
+  }
+  .ssm-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.25s ease;
+  }
+  .ssm-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .ssm-toolbar-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted-foreground, #64748b);
+    margin-right: 4px;
+  }
+  .ssm-btn {
+    appearance: none;
+    border: 1px solid var(--border, #cbd5e1);
+    background: var(--background, #ffffff);
+    color: var(--foreground, #0f172a);
+    border-radius: 8px;
+    padding: 6px 11px;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    font-family: inherit;
+  }
+  .ssm-btn:hover {
+    background: var(--accent, #f1f5f9);
+    color: var(--accent-foreground, #0f172a);
+  }
+  .ssm-btn.active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb);
+    font-weight: 600;
+  }
+  .ssm-btn.warn-active {
+    background: var(--destructive, #dc2626);
+    color: var(--destructive-foreground, #ffffff);
+    border-color: var(--destructive, #dc2626);
+    font-weight: 600;
+  }
+  .ssm-sim-layout {
+    display: grid;
+    grid-template-columns: minmax(260px, 1.15fr) minmax(240px, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .ssm-canvas-box {
+    background: var(--background, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 10px);
+    padding: 10px;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 6px;
+    cursor: grab;
+    touch-action: none;
+  }
+  canvas:active { cursor: grabbing; }
+  .ssm-canvas-hint {
+    font-size: 11.5px;
+    color: var(--muted-foreground, #64748b);
+    margin-top: 6px;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ssm-ctrl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+    font-size: 12.5px;
+  }
+  .ssm-ctrl-row input[type="range"] {
+    flex: 1;
+    accent-color: var(--primary, #2563eb);
+  }
+  .ssm-metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .ssm-metric {
+    background: var(--background, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .ssm-metric .k {
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+  }
+  .ssm-metric .v {
+    font-size: 16px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    margin-top: 2px;
+  }
+  .ssm-pin-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ssm-pin-card {
+    background: var(--background, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px;
+    padding: 9px 11px;
+  }
+  .ssm-pin-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .ssm-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+  .ssm-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .ssm-badge-ok {
+    background: rgba(16, 185, 129, 0.14);
+    color: #059669;
+    border-color: rgba(16, 185, 129, 0.35);
+  }
+  .ssm-badge-warn {
+    background: rgba(239, 68, 68, 0.12);
+    color: #dc2626;
+    border-color: rgba(239, 68, 68, 0.35);
+  }
+  .ssm-badge-off {
+    background: var(--muted, #e2e8f0);
+    color: var(--muted-foreground, #64748b);
+    border-color: var(--border, #cbd5e1);
+  }
+  .ssm-badge-miss {
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+    border-color: rgba(245, 158, 11, 0.35);
+  }
+  .ssm-pin-desc {
+    font-size: 11.5px;
+    color: var(--muted-foreground, #64748b);
+    margin-top: 3px;
+  }
+  .ssm-status-banner {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    border: 1px solid var(--border, #e2e8f0);
+    background: var(--background, #ffffff);
+  }
+  .ssm-svg-box {
+    background: var(--background, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 10px);
+    padding: 12px;
+    overflow-x: auto;
+  }
+  .ssm-note-card {
+    background: var(--background, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 10px;
+    padding: 12px;
+  }
+  .ssm-note-card h4 {
+    margin: 0 0 4px 0;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .ssm-note-card p {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted-foreground, #64748b);
+  }
+  details.ssm-details {
+    background: var(--card, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 12px);
+    padding: 12px 16px;
+  }
+  details.ssm-details summary {
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 13.5px;
+    list-style-position: inside;
+  }
+  .ssm-code {
+    background: var(--background, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 11.5px;
+    line-height: 1.5;
+    overflow-x: auto;
+    white-space: pre;
+    margin: 8px 0 0 0;
+  }
+  table.ssm-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    margin-top: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  table.ssm-table th, table.ssm-table td {
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    text-align: left;
+  }
+  table.ssm-table th {
+    font-weight: 600;
+    color: var(--muted-foreground, #64748b);
+    background: var(--background, #ffffff);
+  }
+  .ssm-footer {
+    font-size: 11.5px;
+    color: var(--muted-foreground, #64748b);
+    border-top: 1px solid var(--border, #e2e8f0);
+    padding-top: 10px;
+  }
+
+  .ssm-subcard {
+    background: var(--background, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 10px);
+    padding: 13px 14px;
+    margin-top: 12px;
+  }
+  .ssm-subcard:first-of-type { margin-top: 6px; }
+  .ssm-subhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 13.5px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .ssm-subtag {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--muted, #e2e8f0);
+    color: var(--muted-foreground, #475569);
+  }
+  .ssm-prob-row {
+    display: flex;
+    height: 24px;
+    border-radius: 7px;
+    overflow: hidden;
+    border: 1px solid var(--border, #cbd5e1);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #ffffff;
+    margin: 6px 0 4px 0;
+  }
+  .ssm-prob-seg {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .ssm-div-bars {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 8px;
+  }
+  @media (max-width: 720px) {
+    .ssm-div-bars { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 720px) {
+    .ssm-grid-3, .ssm-grid-2, .ssm-sim-layout {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="ssm-wrap">
+
+  <!-- 상위 아카이브 연결 네비게이션 -->
+  <nav class="ssm-topnav" aria-label="문서 탐색">
+    <a href="index.html">← DualCam SO-101 전체 프로젝트 아카이브</a>
+    <div class="ssm-topnav-links">
+      <a href="index.html#roadmap">7단계 진화 로드맵</a>
+      <a href="index.html#benchmarks">6종 OOD 벤치마크</a>
+      <a href="index.html#phase-5-d">Phase 5-D 보고서</a>
+      <a href="stage1_focus_upgrade_guide.html">Stage 1: FiLM · SODA</a>
+    </div>
+  </nav>
+
+  <!-- 1. 한 줄 요약 & 왜 있나 -->
+  <div class="ssm-lead">
+    <h1 class="ssm-h1">Spatial Softmax &amp; K=4 범용 특징 추출 가이드</h1>
+    <p class="ssm-tldr">
+      Spatial Softmax(공간 소프트맥스)는 카메라 화면에서 <b>"행동에 중요한 물체 위치"만 좌표 핀(Fg) 몇 개로 압축</b>해 로봇 팔에 넘기는 장치이고, <b>K=4로 늘리면</b> 여러 물체를 동시에 잡아야 하는 복잡한 과제로 확장할 여유가 생깁니다.
+    </p>
+    <p class="ssm-muted" style="font-size:12.5px;">
+      ※ <b>약자 풀이</b>: <b>Fg</b>(Foreground, 전경 핀: 팔 제어기에 전달할 핵심 지점) · <b>Sink</b>(Background Sink, 배경 흡수 채널: 책상·벽 노이즈를 먹고 버리는 채널) · <b>OOD</b>(Out-of-Distribution, 책상·벽·조명을 완전히 바꾼 낯선 시험 방) · <b>div_loss</b>(Diversity Loss, 핀들이 한 점에 겹치지 않게 밀어내는 손실).
+    </p>
+  </div>
+
+  <!-- 왜 있나: 실제 프로젝트 결과 비교 -->
+  <div class="ssm-panel">
+    <h2 class="ssm-h2"><span class="ssm-step">1</span>도입 배경: 낯선 방(OOD) 18곳 안착률 실측 비교</h2>
+    <div class="ssm-grid-3">
+      <div class="ssm-stat-card">
+        <div class="ssm-stat-label">Vanilla E2E ACT (600개 패치 통째로 전달)</div>
+        <div class="ssm-stat-val">0 / 18 <span class="ssm-muted" style="font-size:13px;">(0.0%)</span></div>
+        <div class="ssm-bar-track"><div class="ssm-bar-fill" style="width:1%;background:var(--destructive,#dc2626);"></div></div>
+        <div class="ssm-stat-sub">ResNet-18 · DINOv2 둘 다 배경을 외워 낯선 방에서 전멸</div>
+      </div>
+      <div class="ssm-stat-card">
+        <div class="ssm-stat-label">기존 State-ACT (사람이 지정한 8-D 라벨)</div>
+        <div class="ssm-stat-val">2 / 18 ~ 11 / 18</div>
+        <div class="ssm-bar-track"><div class="ssm-bar-fill" style="width:36%;background:var(--chart-3,#f59e0b);"></div></div>
+        <div class="ssm-stat-sub">DINOv2 2/18 · ResNet-18 11/18 (큐브 1개 전용 라벨 필요)</div>
+      </div>
+      <div class="ssm-stat-card">
+        <div class="ssm-stat-label">무라벨 SSM + Sink (ResNet-18, v1·v2)</div>
+        <div class="ssm-stat-val">12 / 18 <span class="ssm-muted" style="font-size:13px;">(66.7%)</span></div>
+        <div class="ssm-bar-track"><div class="ssm-bar-fill" style="width:66.7%;background:var(--chart-1,#2563eb);"></div></div>
+        <div class="ssm-stat-sub">라벨 0건 · 추론 7.40ms · v2 기준 ID→OOD 유지율 92.3%</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 전체 구조 도표 (SVG + K=2 / K=4 토글) -->
+  <div class="ssm-panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+      <h2 class="ssm-h2" style="margin:0;"><span class="ssm-step">2</span>전체 동작 구조: 전경(Fg) 전달과 배경(Sink) 폐기 흐름</h2>
+      <div class="ssm-toolbar" style="margin:0;">
+        <button class="ssm-btn active" id="arch-k2" type="button">현재 K=2, Sink=2 (22-D)</button>
+        <button class="ssm-btn" id="arch-k4" type="button">확장 K=4, Sink=2 (38-D)</button>
+      </div>
+    </div>
+    <div class="ssm-svg-box">
+      <svg id="arch-svg" viewBox="0 0 820 198" width="100%" style="min-width:600px;display:block;" role="img" aria-label="Spatial Softmax 및 Background Sink 구조도">
+        <defs>
+          <marker id="ssm-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-foreground,#64748b)"></path>
+          </marker>
+          <marker id="ssm-arrow-primary" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--chart-1,#2563eb)"></path>
+          </marker>
+        </defs>
+
+        <!-- Box 1: 양안 카메라 -->
+        <rect x="8" y="42" width="118" height="86" rx="10" fill="var(--card,#f8fafc)" stroke="var(--border,#cbd5e1)" stroke-width="1.5"></rect>
+        <text x="67" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground,#0f172a)">양안 카메라</text>
+        <text x="67" y="90" text-anchor="middle" font-size="11" fill="var(--muted-foreground,#64748b)">좌·우 2장</text>
+        <text x="67" y="108" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground,#64748b)" class="ssm-mono">480 × 640 RGB</text>
+
+        <line x1="126" y1="85" x2="156" y2="85" stroke="var(--muted-foreground,#64748b)" stroke-width="1.8" marker-end="url(#ssm-arrow)"></line>
+
+        <!-- Box 2: 동결 백본 -->
+        <rect x="160" y="42" width="132" height="86" rx="10" fill="var(--card,#f8fafc)" stroke="var(--border,#cbd5e1)" stroke-width="1.5"></rect>
+        <text x="226" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground,#0f172a)">동결 ResNet-18</text>
+        <text x="226" y="90" text-anchor="middle" font-size="11" fill="var(--muted-foreground,#64748b)">바둑판 특징 지도</text>
+        <text x="226" y="108" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground,#64748b)" class="ssm-mono">512 × 15 × 20</text>
+
+        <line x1="292" y1="85" x2="322" y2="85" stroke="var(--muted-foreground,#64748b)" stroke-width="1.8" marker-end="url(#ssm-arrow)"></line>
+
+        <!-- Box 3: 1x1 Conv + 채널 Softmax -->
+        <rect x="326" y="28" width="146" height="114" rx="10" fill="var(--card,#f8fafc)" stroke="var(--chart-1,#2563eb)" stroke-width="1.8"></rect>
+        <text x="399" y="56" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground,#0f172a)">채널 Softmax 경쟁</text>
+        <text x="399" y="76" text-anchor="middle" font-size="11" fill="var(--muted-foreground,#64748b)">각 칸마다 합 = 100%</text>
+        <text id="svg-ch-text" x="399" y="97" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--chart-1,#2563eb)" class="ssm-mono">Fg 2 + Sink 2 = 4ch</text>
+        <text x="399" y="118" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground,#64748b)">무라벨 1×1 Conv</text>
+
+        <!-- Branch Top: Fg -->
+        <path d="M 472 64 L 512 64" stroke="var(--chart-1,#2563eb)" stroke-width="2" marker-end="url(#ssm-arrow-primary)"></path>
+        <rect x="516" y="18" width="150" height="84" rx="10" fill="rgba(37,99,235,0.08)" stroke="var(--chart-1,#2563eb)" stroke-width="1.8"></rect>
+        <text id="svg-fg-title" x="591" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--chart-1,#2563eb)">전경 핀 Fg (2개)</text>
+        <text x="591" y="61" text-anchor="middle" font-size="11" fill="var(--foreground,#0f172a)">Spatial Softmax 요약</text>
+        <text id="svg-fg-dim" x="591" y="81" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground,#64748b)" class="ssm-mono">[p, u, v, s]×2×2 = 16-D</text>
+
+        <!-- Branch Bottom: Sink (discarded) -->
+        <path d="M 472 118 L 512 146" stroke="var(--muted-foreground,#64748b)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ssm-arrow)"></path>
+        <rect x="516" y="122" width="150" height="58" rx="10" fill="var(--muted,#f1f5f9)" stroke="var(--border,#cbd5e1)" stroke-width="1.4" stroke-dasharray="5 3"></rect>
+        <text x="591" y="147" text-anchor="middle" font-size="12" font-weight="700" fill="var(--muted-foreground,#64748b)">배경 Sink (2개)</text>
+        <text x="591" y="166" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground,#64748b)">책상·벽 흡수 후 완전 폐기</text>
+
+        <!-- To State-ACT -->
+        <line x1="666" y1="60" x2="696" y2="60" stroke="var(--chart-1,#2563eb)" stroke-width="2" marker-end="url(#ssm-arrow-primary)"></line>
+        <rect x="700" y="18" width="112" height="106" rx="10" fill="var(--card,#f8fafc)" stroke="var(--border,#cbd5e1)" stroke-width="1.5"></rect>
+        <text x="756" y="45" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground,#0f172a)">State-ACT</text>
+        <text id="svg-act-dim" x="756" y="66" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--chart-1,#2563eb)" class="ssm-mono">총 22-D 입력</text>
+        <text x="756" y="85" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground,#64748b)">관절 6-D + 핀</text>
+        <text x="756" y="103" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground,#64748b)">H=4 → 100스텝</text>
+
+        <!-- qpos arrow -->
+        <path d="M 756 154 L 756 128" stroke="var(--muted-foreground,#64748b)" stroke-width="1.5" marker-end="url(#ssm-arrow)"></path>
+        <rect x="708" y="156" width="96" height="28" rx="7" fill="var(--background,#ffffff)" stroke="var(--border,#cbd5e1)" stroke-width="1.2"></rect>
+        <text x="756" y="174" text-anchor="middle" font-size="11" fill="var(--foreground,#0f172a)" class="ssm-mono">qpos (6-D)</text>
+      </svg>
+    </div>
+    <p id="arch-caption" class="ssm-muted" style="font-size:12px;margin:8px 0 0 0;">
+      현재 <b>K=2</b>는 핀 2개(좌·우 총 16차원) + 관절 6차원 = <b>22차원</b>만 전달합니다. 실제로 학습해 보니 1개는 파란 집게 끝, 1개는 빨간 큐브를 맡아 자리가 이미 꽉 찼습니다.
+    </p>
+  </div>
+
+  <!-- 3. 핵심 작동 원리 5단계 -->
+  <div class="ssm-panel">
+    <h2 class="ssm-h2"><span class="ssm-step">3</span>핵심 작동 원리 5단계: 압축 · 배경 분리 · 존재 판별 · 좌표 요약 · 중복 방지</h2>
+    <p class="ssm-muted" style="font-size:12.5px;margin:0 0 8px 0;">
+      배경 분리와 물체 좌표 추출은 별도의 정답 마스크 없이 아래 <b>5단계 미분 가능 연산</b>이 연쇄적으로 맞물려 동작한다. (<code>spatial_softmax_act.py</code> 기준)
+    </p>
+
+    <!-- 3-1: 1x1 Conv -->
+    <div class="ssm-subcard">
+      <div class="ssm-subhead">
+        <span>3-1. 공유 <code>1×1 Conv</code> 기반 특징 압축 (<code>512 × 15 × 20</code> → <code>4 × 15 × 20</code>)</span>
+        <span class="ssm-subtag">1×1 Conv (공유 가중치 채점표)</span>
+      </div>
+      <p style="font-size:12.5px;margin:0 0 8px 0;">
+        동결 ResNet-18 출력 <code>512×15×20</code>은 화면을 <b>300개 공간 칸(15×20)</b>으로 나누고 각 칸마다 <b>512차원 특징 벡터</b>(색상·모서리·질감 단서)를 담은 특징 지도다. <b>1×1 Conv2d(512 → 4)</b>는 한 칸의 512개 값과 가중치 512개를 내적하고 출력 채널별 편향(bias)을 더해 점수 4개를 산출하는 채점표 4장을 <b>300칸 전체에 동일 가중치로 공유 적용</b>한다. (학습 파라미터: 가중치 <code>512×4 = 2,048</code>개 + 편향 <code>4</code>개 = <code>2,052</code>개, GroupNorm·온도 <code>beta</code> 포함 총 <code>3,078</code>개)
+      </p>
+      <div class="ssm-svg-box" style="padding:10px;">
+        <svg viewBox="0 0 820 162" width="100%" style="min-width:560px;display:block;" role="img" aria-label="1x1 Conv로 512채널을 4채널로 줄이는 과정">
+          <defs>
+            <marker id="m3-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-foreground,#64748b)"></path>
+            </marker>
+          </defs>
+          <!-- Input feature map stack -->
+          <rect x="28" y="20" width="136" height="94" rx="8" fill="var(--muted,#e2e8f0)" stroke="var(--border,#cbd5e1)" stroke-width="1.2"></rect>
+          <rect x="20" y="28" width="136" height="94" rx="8" fill="var(--card,#f8fafc)" stroke="var(--border,#cbd5e1)" stroke-width="1.2"></rect>
+          <rect x="12" y="36" width="136" height="94" rx="8" fill="var(--card,#f8fafc)" stroke="var(--chart-1,#2563eb)" stroke-width="1.6"></rect>
+          <text x="80" y="64" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground,#0f172a)">한 칸 (y, x)의</text>
+          <text x="80" y="83" text-anchor="middle" font-size="12" font-weight="700" fill="var(--chart-1,#2563eb)">특징 단서 512개</text>
+          <text x="80" y="106" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground,#64748b)" class="ssm-mono">[f₁, f₂, ..., f₅₁₂]</text>
+          <text x="80" y="148" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground,#64748b)">300칸(15×20) 각각 적용</text>
+
+          <line x1="168" y1="82" x2="212" y2="82" stroke="var(--muted-foreground,#64748b)" stroke-width="1.8" marker-end="url(#m3-arr)"></line>
+
+          <!-- 4 Filter rows -->
+          <rect x="218" y="16" width="276" height="28" rx="6" fill="rgba(37,99,235,0.10)" stroke="var(--chart-1,#2563eb)" stroke-width="1.3"></rect>
+          <text x="356" y="34" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--chart-1,#2563eb)">채점표 1 (Fg0 가중치 512개) · 내적(Σ wᵢfᵢ)</text>
+
+          <rect x="218" y="50" width="276" height="28" rx="6" fill="rgba(16,185,129,0.10)" stroke="#10b981" stroke-width="1.3"></rect>
+          <text x="356" y="68" text-anchor="middle" font-size="11.5" font-weight="600" fill="#059669">채점표 2 (Fg1 가중치 512개) · 내적(Σ wᵢfᵢ)</text>
+
+          <rect x="218" y="84" width="276" height="28" rx="6" fill="var(--muted,#f1f5f9)" stroke="var(--border,#94a3b8)" stroke-width="1.2"></rect>
+          <text x="356" y="102" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--muted-foreground,#475569)">채점표 3 (Sink0 가중치 512개) · 내적(Σ wᵢfᵢ)</text>
+
+          <rect x="218" y="118" width="276" height="28" rx="6" fill="var(--muted,#f1f5f9)" stroke="var(--border,#94a3b8)" stroke-width="1.2"></rect>
+          <text x="356" y="136" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--muted-foreground,#475569)">채점표 4 (Sink1 가중치 512개) · 내적(Σ wᵢfᵢ)</text>
+
+          <line x1="498" y1="30" x2="546" y2="30" stroke="var(--muted-foreground,#64748b)" stroke-width="1.4" marker-end="url(#m3-arr)"></line>
+          <line x1="498" y1="64" x2="546" y2="64" stroke="var(--muted-foreground,#64748b)" stroke-width="1.4" marker-end="url(#m3-arr)"></line>
+          <line x1="498" y1="98" x2="546" y2="98" stroke="var(--muted-foreground,#64748b)" stroke-width="1.4" marker-end="url(#m3-arr)"></line>
+          <line x1="498" y1="132" x2="546" y2="132" stroke="var(--muted-foreground,#64748b)" stroke-width="1.4" marker-end="url(#m3-arr)"></line>
+
+          <!-- Output 4 channels -->
+          <rect x="552" y="16" width="252" height="130" rx="10" fill="var(--card,#f8fafc)" stroke="var(--border,#cbd5e1)" stroke-width="1.5"></rect>
+          <text x="678" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--foreground,#0f172a)">출력: 4 × 15 × 20</text>
+          <text x="678" y="64" text-anchor="middle" font-size="11" fill="var(--muted-foreground,#64748b)">각 칸마다 점수 4개 생성</text>
+          <text x="678" y="84" text-anchor="middle" font-size="11" fill="var(--chart-1,#2563eb)" class="ssm-mono">[Fg0, Fg1, Sink0, Sink1]</text>
+          <line x1="572" y1="100" x2="784" y2="100" stroke="var(--border,#e2e8f0)" stroke-width="1"></line>
+          <text x="678" y="119" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground,#64748b)">학습되는 가중치: 512 × 4 = 2,048개</text>
+          <text x="678" y="135" text-anchor="middle" font-size="10" fill="var(--muted-foreground,#64748b)">(bias·GroupNorm 포함 병목 총 3,078개)</text>
+        </svg>
+      </div>
+    </div>
+
+    <!-- 3-2: Why background self-routes to Sink -->
+    <div class="ssm-subcard">
+      <div class="ssm-subhead">
+        <span>3-2. 채널 축 Softmax 경쟁을 통한 배경 자동 분리 (<code>Background Sink</code>)</span>
+        <span class="ssm-subtag">채널 Softmax 경쟁 + 역전파</span>
+      </div>
+      <p style="font-size:12.5px;margin:0 0 8px 0;">
+        300개 각 칸에서 4개 출력 채널에 <b>채널 축 Softmax</b>(<code>p(Fg0)+p(Fg1)+p(Sink0)+p(Sink1)=1.0</code>)를 적용해 칸별 소유 비율을 경쟁시키고, <b>Sink 2개 채널은 행동 예측기 입력에서 완전히 제외해 폐기</b>한다. Stage A에서 미래 <code>0.2~1.6초</code> 관절 변위 예측 오차를 줄이도록 역전파하면, 움직임에 필요한 물체 칸은 <code>Fg</code>가 가져가고 무관한 배경 칸은 <code>Sink</code>가 흡수하도록 역할이 자동 분화된다.
+      </p>
+      <div class="ssm-grid-2">
+        <div class="ssm-stat-card">
+          <div class="ssm-stat-label"><b>책상·벽(배경) 칸</b> — 행동 예측에 쓸모없음 (예시)</div>
+          <div class="ssm-prob-row">
+            <div class="ssm-prob-seg" style="width:5%;background:var(--chart-1,#2563eb);" title="Fg0 2% + Fg1 3%"></div>
+            <div class="ssm-prob-seg" style="width:62%;background:#64748b;">Sink0 62%</div>
+            <div class="ssm-prob-seg" style="width:33%;background:#94a3b8;">Sink1 33%</div>
+          </div>
+          <div class="ssm-stat-sub">Fg가 책상을 찍으면 좌표가 배경에 끌려가 <b>예측 오차 ↑</b> → 오차를 줄이려고 <b>Sink 가중치가 커져 95%를 흡수</b>하고 Fg는 5% 이하로 눌림.</div>
+        </div>
+        <div class="ssm-stat-card">
+          <div class="ssm-stat-label"><b>빨간 큐브 칸</b> — 팔 이동 방향을 결정함 (예시)</div>
+          <div class="ssm-prob-row">
+            <div class="ssm-prob-seg" style="width:95%;background:var(--chart-1,#2563eb);">Fg0 95% (큐브 특징 승리)</div>
+            <div class="ssm-prob-seg" style="width:5%;background:#64748b;" title="Fg1/Sink 합 5%"></div>
+          </div>
+          <div class="ssm-stat-sub">큐브 좌표가 전달되어야 미래 움직임 <b>예측 오차 ↓</b> → <b>Fg 채점표가 빨간 큐브 특징 가중치를 키워 95%로 이김</b>.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3-3: Confidence & ON/OFF -->
+    <div class="ssm-subcard">
+      <div class="ssm-subhead">
+        <span>3-3. 확신도(<code>conf</code>) 기반 핀 활성·비활성 판별</span>
+        <span class="ssm-subtag">conf = max p(Fg)</span>
+      </div>
+      <p style="font-size:12.5px;margin:0 0 8px 0;">
+        각 전경 핀의 존재 여부를 나타내는 확신도 <b>conf</b>는 300개 공간 칸 전체에서 해당 채널이 <code>Sink</code>를 이긴 소유 비율 <code>p(Fg)</code>의 <b>최댓값(<code>max</code>)</b>으로 계산된다. 화면의 특정 칸에서 <code>Fg</code>가 <code>Sink</code>를 압도하면 높은 <code>conf</code>로 활성(ON) 상태가 되며, 반대로 빈 책상처럼 <b>300칸 모든 위치에서 <code>Fg</code>가 <code>Sink</code>보다 낮은 점수를 받으면</b> <code>conf</code>가 0에 가깝게 억제되어 물체 미검출(OFF) 신호로 작용한다.
+      </p>
+      <div class="ssm-grid-2">
+        <div class="ssm-stat-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-weight:700;font-size:12.5px;">활성 상태 (ON) — 예시</span>
+            <span class="ssm-badge ssm-badge-ok">conf = 0.96</span>
+          </div>
+          <div class="ssm-bar-track"><div class="ssm-bar-fill" style="width:96%;background:var(--chart-1,#2563eb);"></div></div>
+          <div class="ssm-stat-sub">큐브 영역 칸에서 <code>Fg</code>가 <code>Sink</code>를 <b>96% 대 4%</b>로 압도해 담당 물체의 존재를 정책에 전달한다.</div>
+        </div>
+        <div class="ssm-stat-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-weight:700;font-size:12.5px;">비활성 상태 (OFF) — 예시</span>
+            <span class="ssm-badge ssm-badge-off">conf = 0.04</span>
+          </div>
+          <div class="ssm-bar-track"><div class="ssm-bar-fill" style="width:4%;background:#94a3b8;"></div></div>
+          <div class="ssm-stat-sub">300칸 전체에서 <code>Fg</code>가 <code>Sink</code>를 이기지 못해 최댓값이 4%로 억제되며, 약한 <b>희소성 페널티</b>가 불필요한 핀의 활성을 추가로 낮춘다.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3-4: Spatial Softmax Coordinate Summary -->
+    <div class="ssm-subcard">
+      <div class="ssm-subhead">
+        <span>3-4. 공간 축 <code>Spatial Softmax</code> 좌표 요약 (<code>[conf, u, v, spread]</code> 추출)</span>
+        <span class="ssm-subtag">15×20 공간 Softmax + 격자 가중평균</span>
+      </div>
+      <p style="font-size:12.5px;margin:0 0 8px 0;">
+        클래스(채널) 축이 아니라 <b><code>15×20</code>(300칸) 2D 공간 축 전체</b>에 Softmax를 적용해 합이 <code>1.0</code>인 위치 확률 지도 <code>attn</code>을 생성한다. <code>attn</code>은 빈 화면에서도 300칸 합이 항상 <code>1.0</code>이 되도록 정규화되므로, <b>물체 유무는 <code>conf</code>(채널 경쟁 최댓값)</b>가, <b>공간 위치와 퍼짐은 <code>attn</code>(공간 Softmax)</b>이 역할을 분담한다.
+      </p>
+      <div class="ssm-grid-3">
+        <div class="ssm-stat-card">
+          <div class="ssm-stat-label"><b>1) 공간 확률 지도 <code>attn</code></b></div>
+          <div class="ssm-stat-sub" style="margin-top:4px;">전경 로그 확률 <code>fg_log_own</code>에 학습 가능한 온도 <code>beta(1~10)</code>를 곱한 뒤 300칸 전체에 Softmax를 적용해 최댓값 위치로 가중치를 집중시킨다.</div>
+        </div>
+        <div class="ssm-stat-card">
+          <div class="ssm-stat-label"><b>2) 무게중심 좌표 <code>(u, v)</code></b></div>
+          <div class="ssm-stat-sub" style="margin-top:4px;"><code>-1~+1</code> 범위의 고정 격자 좌표 <code>(gx, gy)</code>에 <code>attn</code>을 곱해 합산(<code>Σ attn·gx</code>, <code>Σ attn·gy</code>)함으로써 미분 가능한 연속 중심 좌표를 얻는다.</div>
+        </div>
+        <div class="ssm-stat-card">
+          <div class="ssm-stat-label"><b>3) 퍼짐 <code>spread</code> &amp; 22-D 조립</b></div>
+          <div class="ssm-stat-sub" style="margin-top:4px;">중심 <code>(u, v)</code>에서의 거리 제곱을 <code>attn</code>으로 가중평균한 뒤 제곱근을 취해 2D 표준편차 <code>spread</code>(크기·집중도 단서)를 구한다. 양안 <code>2핀×4값×2카메라 = 16-D</code>에 <code>qpos(6-D)</code>를 결합한 <b>22-D</b>가 <code>State-ACT</code>(<code>hidden_dim=256</code>)에 입력된다.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3-5: Interactive div_loss mini widget -->
+    <div class="ssm-subcard">
+      <div class="ssm-subhead">
+        <span>3-5. 핀 중복 방지 페널티 (<code>div_loss</code>) 인터랙티브 체험</span>
+        <span class="ssm-subtag">거리 기반 반발 손실</span>
+      </div>
+      <p style="font-size:12.5px;margin:0 0 8px 0;">
+        별도의 분리 제약이 없으면 여러 전경 핀이 같은 물체 한 지점에 중복 수렴할 수 있다. 두 핀의 좌표 거리 <code>d</code>가 가까워질수록 지수적으로 커지는 벌점(<code>div_loss</code>)을 부여해 서로 다른 특징 지점을 분담하도록 유도한다. 아래 슬라이더로 <b>핀 사이 거리 <code>d</code></b>와 <b>핀 2의 활성 상태</b>에 따른 손실 변화를 확인할 수 있다.
+      </p>
+      <div class="ssm-toolbar" style="margin-bottom:8px;">
+        <span class="ssm-toolbar-label">핀 2(Fg2) 상태:</span>
+        <button class="ssm-btn active" id="div-pin2-on" type="button">켜짐 ON (conf = 0.95)</button>
+        <button class="ssm-btn" id="div-pin2-off" type="button">꺼짐 OFF (conf = 0.04 · 미사용)</button>
+      </div>
+      <div class="ssm-ctrl-row" style="margin-bottom:6px;">
+        <label for="div-dist-slider"><b>핀 사이 거리 <code>d</code></b>: <span id="div-dist-val" class="ssm-mono">0.10</span></label>
+        <input id="div-dist-slider" type="range" min="0.00" max="0.80" step="0.02" value="0.10" />
+      </div>
+      <div class="ssm-svg-box" style="padding:8px 12px;">
+        <svg id="div-svg" viewBox="0 0 640 74" width="100%" style="display:block;" role="img" aria-label="두 핀 사이 거리에 따른 div_loss 시각화">
+          <line x1="60" y1="42" x2="580" y2="42" stroke="var(--border,#cbd5e1)" stroke-width="2" stroke-dasharray="4 4"></line>
+          <text x="60" y="64" font-size="10.5" fill="var(--muted-foreground,#64748b)" class="ssm-mono">0.0</text>
+          <text x="320" y="64" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground,#64748b)" class="ssm-mono">거리 d (최대 0.8)</text>
+          <text x="580" y="64" text-anchor="end" font-size="10.5" fill="var(--muted-foreground,#64748b)" class="ssm-mono">0.8</text>
+          <line id="div-repel-line" x1="200" y1="42" x2="265" y2="42" stroke="#ef4444" stroke-width="3"></line>
+          <circle cx="200" cy="42" r="14" fill="var(--chart-1,#2563eb)" opacity="0.9"></circle>
+          <text x="200" y="46" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">Fg0</text>
+          <text x="200" y="18" text-anchor="middle" font-size="10" fill="var(--muted-foreground,#64748b)" class="ssm-mono">conf=0.95</text>
+          <circle id="div-p2-circle" cx="265" cy="42" r="14" fill="#10b981" opacity="0.9"></circle>
+          <text id="div-p2-label" x="265" y="46" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">Fg2</text>
+          <text id="div-p2-conf" x="265" y="18" text-anchor="middle" font-size="10" fill="var(--muted-foreground,#64748b)" class="ssm-mono">conf=0.95</text>
+        </svg>
+      </div>
+      <div class="ssm-div-bars">
+        <div class="ssm-metric">
+          <div class="k">기존 <code>div_loss = exp(-d² / 2·0.20²)</code></div>
+          <div class="v" id="div-naive-val">0.882</div>
+          <div class="ssm-bar-track"><div class="ssm-bar-fill" id="div-naive-bar" style="width:88%;background:#ef4444;"></div></div>
+        </div>
+        <div class="ssm-metric">
+          <div class="k">보완 <code>(conf₀·conf₁) × div_loss</code></div>
+          <div class="v" id="div-reg-val">0.796</div>
+          <div class="ssm-bar-track"><div class="ssm-bar-fill" id="div-reg-bar" style="width:80%;background:var(--chart-1,#2563eb);"></div></div>
+        </div>
+      </div>
+      <div class="ssm-status-banner" id="div-explain" style="margin-top:8px;"></div>
+    </div>
+  </div>
+
+  <!-- 4. 인터랙티브 시뮬레이터 1: Spatial Softmax & Background Sink -->
+  <div class="ssm-panel">
+    <h2 class="ssm-h2"><span class="ssm-step">4</span>직접 만져보기 ①: Spatial Softmax &amp; Background Sink 원리</h2>
+    <div class="ssm-toolbar">
+      <span class="ssm-toolbar-label">장면:</span>
+      <button class="ssm-btn" data-scene="empty" type="button">빈 책상</button>
+      <button class="ssm-btn active" data-scene="cube" type="button">큐브 1개</button>
+      <button class="ssm-btn" data-scene="clutter" type="button">큐브 + 배경 접힘선·소품</button>
+      <span class="ssm-toolbar-label" style="margin-left:8px;">Sink:</span>
+      <button class="ssm-btn active" id="sink-toggle" type="button">Background Sink ON</button>
+    </div>
+
+    <div class="ssm-sim-layout">
+      <div class="ssm-canvas-box">
+        <canvas id="ssm-canvas" width="400" height="300"></canvas>
+        <div class="ssm-canvas-hint">
+          <span>큐브가 있는 장면에서 <b>캔버스를 클릭·드래그</b>해 큐브를 옮겨 보세요.</span>
+          <span class="ssm-mono">15 × 20 패치 격자</span>
+        </div>
+      </div>
+
+      <div>
+        <div class="ssm-toolbar" style="margin-bottom:8px;">
+          <span class="ssm-toolbar-label">보기 모드:</span>
+          <button class="ssm-btn active" data-view="fg" type="button">Fg 히트맵 (전달됨)</button>
+          <button class="ssm-btn" data-view="sink" type="button">Sink 히트맵 (버려짐)</button>
+        </div>
+        <div class="ssm-ctrl-row">
+          <label for="beta-slider"><b>집중도 β (beta)</b>: <span id="beta-val" class="ssm-mono">3.0</span></label>
+          <input id="beta-slider" type="range" min="1.0" max="10.0" step="0.5" value="3.0" />
+        </div>
+        <div class="ssm-metrics-grid">
+          <div class="ssm-metric">
+            <div class="k">확신도 conf (p)</div>
+            <div class="v" id="m-conf">0.94</div>
+            <div class="ssm-bar-track"><div class="ssm-bar-fill" id="b-conf" style="width:94%;background:var(--chart-1,#2563eb);"></div></div>
+          </div>
+          <div class="ssm-metric">
+            <div class="k">배경 흡수율 Sink %</div>
+            <div class="v" id="m-sink">88.5%</div>
+            <div class="ssm-bar-track"><div class="ssm-bar-fill" id="b-sink" style="width:88.5%;background:var(--muted-foreground,#64748b);"></div></div>
+          </div>
+          <div class="ssm-metric">
+            <div class="k">핀 좌표 (u, v)</div>
+            <div class="v ssm-mono" id="m-uv" style="font-size:14px;">(+0.00, -0.10)</div>
+            <div class="ssm-muted" style="font-size:11px;">-1(좌/상) ~ +1(우/하)</div>
+          </div>
+          <div class="ssm-metric">
+            <div class="k">퍼짐 spread (s)</div>
+            <div class="v" id="m-spread">0.18</div>
+            <div class="ssm-muted" style="font-size:11px;">작을수록 한 점에 집중</div>
+          </div>
+        </div>
+        <div class="ssm-status-banner" id="ssm-explain">
+          <b>핵심 관찰:</b> <b>Sink ON</b>에서는 배경 점수를 Sink가 빨아들이고 큐브 자리만 파랗게 비워 주기 때문에, <b>Fg 히트맵</b>이 큐브에만 날카롭게 반응합니다. <b>빈 책상</b>과 <b>Sink OFF</b>를 눌러 비교해 보세요.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. 인터랙티브 시뮬레이터 2: K=2 vs K=4 단순 증가 vs K=4 보완 적용 -->
+  <div class="ssm-panel">
+    <h2 class="ssm-h2"><span class="ssm-step">5</span>직접 만져보기 ②: K=4 확장 시 보완 장치 2종(conf 가중 · 희소성) 비교</h2>
+    <div class="ssm-toolbar">
+      <span class="ssm-toolbar-label">과제:</span>
+      <button class="ssm-btn active" data-task="single" type="button">단일 큐브 픽앤플레이스</button>
+      <button class="ssm-btn" data-task="stack" type="button">블록 쌓기 / 이동 상자</button>
+      <button class="ssm-btn" data-task="sort" type="button">2색 분류 + 장애물</button>
+    </div>
+    <div class="ssm-toolbar">
+      <span class="ssm-toolbar-label">설정:</span>
+      <button class="ssm-btn active" data-mode="k2" type="button">K=2 (현재)</button>
+      <button class="ssm-btn" data-mode="k4_naive" type="button">K=4 단순 증가 (보완 없음)</button>
+      <button class="ssm-btn" data-mode="k4_reg" type="button">K=4 + 보완 (conf 가중 + 희소성)</button>
+    </div>
+
+    <div class="ssm-sim-layout">
+      <div class="ssm-canvas-box">
+        <canvas id="k4-canvas" width="400" height="300"></canvas>
+        <div class="ssm-canvas-hint">
+          <span>책상 위 핀(Fg0~Fg3)의 배정 결과 <b>(개념 예시)</b></span>
+          <span id="k4-ood-badge" class="ssm-badge ssm-badge-ok">OOD 안전</span>
+        </div>
+      </div>
+
+      <div>
+        <div class="ssm-pin-list" id="k4-pin-list"></div>
+        <div class="ssm-status-banner" id="k4-summary"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. 예가 아닌 것 · 솔직한 한계 -->
+  <div class="ssm-panel">
+    <h2 class="ssm-h2"><span class="ssm-step">6</span>헷갈리기 쉬운 점 &amp; 솔직한 한계</h2>
+    <div class="ssm-grid-3">
+      <div class="ssm-note-card">
+        <h4>Sink의 빨간색 ≠ 목표 위치</h4>
+        <p><b>Fg</b>의 빨간 영역은 "팔에 넘길 중요 지점"이지만, <b>Sink</b>의 빨간 영역은 "배경이니 버린다"는 정반대 뜻입니다. 좋은 Sink는 큐브 자리만 파랗게 피해 갑니다.</p>
+      </div>
+      <div class="ssm-note-card">
+        <h4>K가 클수록 무조건 좋지 않음</h4>
+        <p>보완 없이 K만 키우면 기존 div_loss가 <b>꺼져야 할 빈 핀까지 억지로 배경으로 밀어내</b> 책상 이음새·벽 무늬를 외우는 배경 과적합이 다시 생깁니다.</p>
+      </div>
+      <div class="ssm-note-card">
+        <h4>가림(Occlusion) · 정밀 힘 제어</h4>
+        <p>큐브가 집게 안쪽에 깊숙이 가려지거나 나사 삽입처럼 힘·3D 회전이 중요한 과제는 2D 좌표 핀만으로는 부족하며, 모터 부하(J6)·촉각 상태 결합이 필요합니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. 자세히 (접기/펼치기): 실제 코드 수식 & 프로젝트 수치 -->
+  <details class="ssm-details">
+    <summary>자세히 보기: 실제 코드 변경점 (div_loss 수식) &amp; 프로젝트 실측 표</summary>
+    <div class="ssm-grid-2" style="margin-top:10px;">
+      <div>
+        <div style="font-size:12px;font-weight:700;margin-bottom:2px;">현재 코드 (spatial_softmax_act.py) — 무조건 밀어내기</div>
+        <pre class="ssm-code"># 두 핀이 켜져 있든 꺼져 있든 동일하게 밀어냄
+d2 = ((pts_i - pts_j) ** 2).sum(dim=-1)
+div_loss = exp(-d2 / (2 * 0.20**2)).mean()
+# → 남는 핀이 배경으로 튕겨 나갈 위험</pre>
+      </div>
+      <div>
+        <div style="font-size:12px;font-weight:700;margin-bottom:2px;">K=4 보완안 — 켜진 핀끼리만 밀기 + 절약 페널티</div>
+        <pre class="ssm-code"># 1) 둘 다 확신도(conf)가 높을 때만 분리
+pair_w = (conf_i * conf_j).detach()
+div_loss = (pair_w * exp(-d2 / (2 * 0.20**2))).mean()
+# 2) 필요 없는 핀은 Sink에 양보(conf → 0)
+sparsity_loss = lambda_s * conf.mean()</pre>
+      </div>
+    </div>
+
+    <table class="ssm-table">
+      <thead>
+        <tr>
+          <th>모델 (ResNet-18 / DINOv2)</th>
+          <th>데이터</th>
+          <th>ID 18곳 안착</th>
+          <th>OOD 18곳 파지 / 안착</th>
+          <th>OOD 유지율</th>
+          <th>추론 지연</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>resnet18_e2e_act (Vanilla E2E)</td>
+          <td>v1 (112개)</td>
+          <td>10 / 18 (55.6%)</td>
+          <td>1 / 18 · 0 / 18 (0.0%)</td>
+          <td>0.0%</td>
+          <td>13.10ms</td>
+        </tr>
+        <tr>
+          <td>dinov2_e2e_act (Vanilla E2E)</td>
+          <td>v1 (112개)</td>
+          <td>12 / 18 (66.7%)</td>
+          <td>4 / 18 · 0 / 18 (0.0%)</td>
+          <td>0.0%</td>
+          <td>16.05ms</td>
+        </tr>
+        <tr>
+          <td>dinov2_state_act (지도 8-D)</td>
+          <td>v1 (112개)</td>
+          <td>15 / 18 (83.3%)</td>
+          <td>4 / 18 · 2 / 18 (11.1%)</td>
+          <td>13.3%</td>
+          <td>9.27ms</td>
+        </tr>
+        <tr>
+          <td>resnet18_state_act (지도 8-D)</td>
+          <td>v1 (112개)</td>
+          <td>13 / 18 (72.2%)</td>
+          <td>11 / 18 · 11 / 18 (61.1%)</td>
+          <td>84.6%</td>
+          <td>8.08ms</td>
+        </tr>
+        <tr>
+          <td>dinov2_sink_ssm_act (무라벨 K=2)</td>
+          <td>v1 (112개)</td>
+          <td>12 / 18 (66.7%)</td>
+          <td>12 / 18 · 8 / 18 (44.4%)</td>
+          <td>66.7%</td>
+          <td>8.21ms</td>
+        </tr>
+        <tr>
+          <td>resnet18_sink_ssm_act (무라벨 K=2)</td>
+          <td>v1 (112개)</td>
+          <td><b>15 / 18 (83.3%)</b></td>
+          <td><b>15 / 18 · 12 / 18 (66.7%)</b></td>
+          <td>80.0%</td>
+          <td>7.64ms</td>
+        </tr>
+        <tr>
+          <td>resnet18_sink_ssm_act_v2 (수평 IK K=2)</td>
+          <td>v2 (180개)</td>
+          <td>13 / 18 (72.2%)</td>
+          <td><b>15 / 18 · 12 / 18 (66.7%)</b></td>
+          <td><b>92.3%</b></td>
+          <td><b>7.39ms</b></td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="ssm-muted" style="font-size:11.5px;margin:8px 0 0 0;">
+      다음 K=4 검증 실험 준비 완료: 깨끗한 <code>real_wall_twin_aligned_v2</code> 안에 의도적 빗나가기·재시도가 0건인 순수 1회 성공 107개 + 빈 책상 24개 = <b>131개</b> 데이터 확보.
+    </p>
+  </details>
+
+  <div class="ssm-footer">
+    근거 파일: <code>Robot_Arm_Project/models/so101_dual_dinov2_act/models/spatial_softmax_act.py</code>, <code>exp_compare/ood_comparison_summary.csv</code>, <code>resnet18_sink_ssm_act_v2/benchmark_{indomain,ood}.csv</code> · 3-1·3-4·3-5절 및 시뮬레이터 ①은 실제 코드 수식(<code>1×1 Conv</code>·채널/공간 Softmax·<code>div_loss</code>) 기반이며, 3-2·3-3절 수치와 시뮬레이터 ②는 원리 이해를 돕기 위한 개념 예시입니다.
+  </div>
+
+</div>
+
+<script>
+(function () {
+  function cssVar(name, fallback) {
+    var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+  }
+
+  // ---------- 1) Architecture Diagram Toggle ----------
+  var archK2 = document.getElementById("arch-k2");
+  var archK4 = document.getElementById("arch-k4");
+  function setArchK(k) {
+    archK2.classList.toggle("active", k === 2);
+    archK4.classList.toggle("active", k === 4);
+    var totalCh = k + 2;
+    var visDim = 2 * k * 4;
+    var totalDim = visDim + 6;
+    document.getElementById("svg-ch-text").textContent = "Fg " + k + " + Sink 2 = " + totalCh + "ch";
+    document.getElementById("svg-fg-title").textContent = "전경 핀 Fg (" + k + "개)";
+    document.getElementById("svg-fg-dim").textContent = "[p, u, v, s]×" + k + "×2 = " + visDim + "-D";
+    document.getElementById("svg-act-dim").textContent = "총 " + totalDim + "-D 입력";
+    document.getElementById("arch-caption").innerHTML = k === 2
+      ? "현재 <b>K=2</b>는 핀 2개(좌·우 총 16차원) + 관절 6차원 = <b>22차원</b>만 전달합니다. 실제로 학습해 보니 1개는 파란 집게 끝, 1개는 빨간 큐브를 맡아 자리가 이미 꽉 찼습니다."
+      : "확장 <b>K=4</b>는 핀 4개(좌·우 총 32차원) + 관절 6차원 = <b>38차원</b>입니다. 보완 장치(conf 가중 div_loss + 약한 희소성)를 함께 넣으면 단순 과제에선 남는 핀이 스스로 꺼지고, 다중 물체 과제에선 3~4개가 자동으로 켜집니다.";
+  }
+  archK2.addEventListener("click", function () { setArchK(2); });
+  archK4.addEventListener("click", function () { setArchK(4); });
+
+
+  // ---------- 1.5) Interactive div_loss Mini Widget ----------
+  var divState = { d: 0.10, pin2On: true };
+  var divSlider = document.getElementById("div-dist-slider");
+  var divBtnOn = document.getElementById("div-pin2-on");
+  var divBtnOff = document.getElementById("div-pin2-off");
+
+  function renderDiv() {
+    var d = divState.d;
+    var conf0 = 0.95;
+    var conf1 = divState.pin2On ? 0.95 : 0.04;
+    var naive = Math.exp(-(d * d) / (2 * 0.20 * 0.20));
+    var reg = (conf0 * conf1) * naive;
+
+    document.getElementById("div-dist-val").textContent = d.toFixed(2);
+    document.getElementById("div-naive-val").textContent = naive.toFixed(3);
+    document.getElementById("div-reg-val").textContent = reg.toFixed(3);
+    document.getElementById("div-naive-bar").style.width = Math.round(naive * 100) + "%";
+    document.getElementById("div-reg-bar").style.width = Math.round(reg * 100) + "%";
+
+    var x0 = 130;
+    var x1 = Math.min(580, x0 + (d / 0.80) * 440);
+    var p2c = document.getElementById("div-p2-circle");
+    var p2l = document.getElementById("div-p2-label");
+    var p2conf = document.getElementById("div-p2-conf");
+    var rline = document.getElementById("div-repel-line");
+
+    p2c.setAttribute("cx", x1.toFixed(1));
+    p2l.setAttribute("x", x1.toFixed(1));
+    p2conf.setAttribute("x", x1.toFixed(1));
+    p2conf.textContent = "conf=" + conf1.toFixed(2);
+    p2c.setAttribute("fill", divState.pin2On ? "#10b981" : "#94a3b8");
+    p2c.setAttribute("opacity", divState.pin2On ? "0.9" : "0.55");
+    rline.setAttribute("x1", x0.toFixed(1));
+    rline.setAttribute("x2", x1.toFixed(1));
+    rline.setAttribute("stroke", (!divState.pin2On && naive > 0.25) ? "#ef4444" : (naive > 0.25 ? "#f59e0b" : "#94a3b8"));
+    rline.setAttribute("stroke-width", (1.5 + naive * 3.5).toFixed(1));
+
+    var expEl = document.getElementById("div-explain");
+    if (!divState.pin2On && naive > 0.20) {
+      expEl.innerHTML = "<b>함정 포착!</b> Fg2가 꺼진(<code>conf=0.04</code>) 미사용 핀인데도 <b>기존 코드는 벌점 " + naive.toFixed(3) + "</b>으로 강하게 밀어내 <b>배경으로 도망</b>갑니다. 보완 코드는 <b>" + reg.toFixed(3) + "</b>으로 힘이 거의 0이라 조용히 꺼져 있습니다.";
+    } else if (divState.pin2On && d < 0.25) {
+      expEl.innerHTML = "<b>중복 방지 작동:</b> 두 핀이 모두 켜져 있는데 가까우므로 기존(<b>" + naive.toFixed(3) + "</b>)·보완(<b>" + reg.toFixed(3) + "</b>) 모두 강하게 밀어내 각자 다른 물체를 찾게 합니다.";
+    } else if (divState.pin2On) {
+      expEl.innerHTML = "<b>분리 완료:</b> 거리가 충분히 멀어(<code>d=" + d.toFixed(2) + "</code>) 두 핀 모두 벌점 없이 각자의 물체를 안정적으로 추적합니다.";
+    } else {
+      expEl.innerHTML = "<b>미사용 핀 대기:</b> 꺼진 핀이 멀리 있어도 보완 코드 벌점은 <b>" + reg.toFixed(3) + "</b>으로 무시할 수 있는 수준입니다.";
+    }
+  }
+  divSlider.addEventListener("input", function () {
+    divState.d = parseFloat(divSlider.value);
+    renderDiv();
+  });
+  divBtnOn.addEventListener("click", function () {
+    divState.pin2On = true;
+    divBtnOn.classList.add("active"); divBtnOff.classList.remove("active");
+    renderDiv();
+  });
+  divBtnOff.addEventListener("click", function () {
+    divState.pin2On = false;
+    divBtnOff.classList.add("active"); divBtnOn.classList.remove("active");
+    renderDiv();
+  });
+
+  // ---------- 2) Interactive Simulator 1: Spatial Softmax & Sink ----------
+  var H = 15, W = 20;
+  var ssmCanvas = document.getElementById("ssm-canvas");
+  var ssmCtx = ssmCanvas.getContext("2d");
+  var ssmState = {
+    scene: "cube",
+    sinkOn: true,
+    view: "fg",
+    beta: 3.0,
+    cubeU: 0.25,
+    cubeV: -0.22,
+    dragging: false
+  };
+
+  function jetColor(val) {
+    var t = Math.max(0, Math.min(1, val));
+    var r = Math.max(0, Math.min(1, 1.5 - Math.abs(4 * t - 3)));
+    var g = Math.max(0, Math.min(1, 1.5 - Math.abs(4 * t - 2)));
+    var b = Math.max(0, Math.min(1, 1.5 - Math.abs(4 * t - 1)));
+    return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+  }
+
+  function computeSSM() {
+    var fgLogits = new Float32Array(H * W);
+    var s0Logits = new Float32Array(H * W);
+    var s1Logits = new Float32Array(H * W);
+    var hasCube = ssmState.scene !== "empty";
+    var hasClutter = ssmState.scene === "clutter";
+
+    for (var y = 0; y < H; y++) {
+      var gy = -1 + (2 * (y + 0.5)) / H;
+      for (var x = 0; x < W; x++) {
+        var gx = -1 + (2 * (x + 0.5)) / W;
+        var idx = y * W + x;
+        // Desk seam near u = -0.35 + subtle corner clutter
+        var seam = hasClutter ? Math.exp(-Math.pow((gx + 0.35) / 0.09, 2)) : Math.exp(-Math.pow((gx + 0.35) / 0.09, 2)) * 0.25;
+        var clutter = hasClutter ? Math.exp(-(Math.pow((gx + 0.65) / 0.16, 2) + Math.pow((gy - 0.30) / 0.18, 2))) : 0;
+        var cubeResp = hasCube
+          ? Math.exp(-(Math.pow((gx - ssmState.cubeU) / 0.145, 2) + Math.pow((gy - ssmState.cubeV) / 0.175, 2)))
+          : 0;
+        // Subtle border/wall gradient
+        var wall = gy < -0.78 ? 0.35 : 0;
+
+        fgLogits[idx] = -2.0 + 5.6 * cubeResp + (hasClutter ? 2.15 : 0.95) * seam + 1.85 * clutter + 0.6 * wall;
+        // Background sink naturally absorbs uniform desk, seam, clutter, and wall
+        s0Logits[idx] = 0.8 + 1.2 * wall + 0.4 * (1 - cubeResp) - 3.0 * cubeResp;
+        s1Logits[idx] = 0.1 + (hasClutter ? 2.7 : 1.1) * seam + 2.5 * clutter - 2.6 * cubeResp;
+      }
+    }
+
+    var fgOwn = new Float32Array(H * W);
+    var fgLogOwn = new Float32Array(H * W);
+    var sinkOwn = new Float32Array(H * W);
+    var maxFgLog = -1e9;
+    var sinkSum = 0;
+
+    for (var i = 0; i < H * W; i++) {
+      if (ssmState.sinkOn) {
+        var m = Math.max(fgLogits[i], s0Logits[i], s1Logits[i]);
+        var ef = Math.exp(fgLogits[i] - m);
+        var es0 = Math.exp(s0Logits[i] - m);
+        var es1 = Math.exp(s1Logits[i] - m);
+        var denom = ef + es0 + es1;
+        fgOwn[i] = ef / denom;
+        fgLogOwn[i] = Math.log(Math.max(fgOwn[i], 1e-12));
+        sinkOwn[i] = (es0 + es1) / denom;
+        sinkSum += sinkOwn[i];
+        if (fgLogOwn[i] > maxFgLog) maxFgLog = fgLogOwn[i];
+      } else {
+        var sig = 1 / (1 + Math.exp(-fgLogits[i]));
+        fgOwn[i] = sig;
+        fgLogOwn[i] = fgLogits[i];
+        sinkOwn[i] = 0;
+        if (fgLogits[i] > maxFgLog) maxFgLog = fgLogits[i];
+      }
+    }
+
+    // Spatial Softmax: softmax(beta * fgLogOwn)
+    var attn = new Float32Array(H * W);
+    var beta = ssmState.beta;
+    var maxScaled = -1e9;
+    for (var j = 0; j < H * W; j++) {
+      var sc = beta * fgLogOwn[j];
+      if (sc > maxScaled) maxScaled = sc;
+    }
+    var sumA = 0;
+    for (var k = 0; k < H * W; k++) {
+      var e = Math.exp(beta * fgLogOwn[k] - maxScaled);
+      attn[k] = e;
+      sumA += e;
+    }
+    var maxAttn = 0;
+    var u = 0, v = 0;
+    for (var y2 = 0; y2 < H; y2++) {
+      var gy2 = -1 + (2 * (y2 + 0.5)) / H;
+      for (var x2 = 0; x2 < W; x2++) {
+        var gx2 = -1 + (2 * (x2 + 0.5)) / W;
+        var idx2 = y2 * W + x2;
+        attn[idx2] /= sumA;
+        if (attn[idx2] > maxAttn) maxAttn = attn[idx2];
+        u += attn[idx2] * gx2;
+        v += attn[idx2] * gy2;
+      }
+    }
+    var distSq = 0;
+    for (var y3 = 0; y3 < H; y3++) {
+      var gy3 = -1 + (2 * (y3 + 0.5)) / H;
+      for (var x3 = 0; x3 < W; x3++) {
+        var gx3 = -1 + (2 * (x3 + 0.5)) / W;
+        var idx3 = y3 * W + x3;
+        var dx = gx3 - u, dy = gy3 - v;
+        distSq += attn[idx3] * (dx * dx + dy * dy);
+      }
+    }
+    var spread = Math.sqrt(Math.max(distSq, 1e-6));
+    var conf = ssmState.sinkOn ? Math.exp(maxFgLog) : (1 / (1 + Math.exp(-maxFgLog)));
+    var sinkPct = ssmState.sinkOn ? (sinkSum / (H * W)) * 100 : 0;
+
+    return { attn: attn, sinkOwn: sinkOwn, maxAttn: maxAttn, conf: conf, u: u, v: v, spread: spread, sinkPct: sinkPct };
+  }
+
+  function renderSSM() {
+    var cw = ssmCanvas.width, ch = ssmCanvas.height;
+    var res = computeSSM();
+
+    // Base desk scene
+    ssmCtx.fillStyle = "#d8d4cc";
+    ssmCtx.fillRect(0, 0, cw, ch);
+
+    // Subtle desk seam
+    var seamX = ((-0.35 + 1) * 0.5) * cw;
+    ssmCtx.fillStyle = ssmState.scene === "clutter" ? "#9ca3af" : "#c5c0b6";
+    ssmCtx.fillRect(seamX - 3, 0, 6, ch);
+
+    // Clutter object (blue-gray box)
+    if (ssmState.scene === "clutter") {
+      var cxCl = ((-0.65 + 1) * 0.5) * cw;
+      var cyCl = ((0.30 + 1) * 0.5) * ch;
+      ssmCtx.fillStyle = "#64748b";
+      ssmCtx.fillRect(cxCl - 24, cyCl - 18, 48, 36);
+      ssmCtx.strokeStyle = "#475569";
+      ssmCtx.lineWidth = 2;
+      ssmCtx.strokeRect(cxCl - 24, cyCl - 18, 48, 36);
+    }
+
+    // Blue gripper silhouette at bottom
+    ssmCtx.fillStyle = "#2563eb";
+    ssmCtx.beginPath();
+    ssmCtx.moveTo(cw * 0.43, ch);
+    ssmCtx.lineTo(cw * 0.46, ch * 0.80);
+    ssmCtx.lineTo(cw * 0.54, ch * 0.80);
+    ssmCtx.lineTo(cw * 0.57, ch);
+    ssmCtx.closePath();
+    ssmCtx.fill();
+
+    // Red cube
+    if (ssmState.scene !== "empty") {
+      var cx = ((ssmState.cubeU + 1) * 0.5) * cw;
+      var cy = ((ssmState.cubeV + 1) * 0.5) * ch;
+      ssmCtx.fillStyle = "#b91c1c";
+      ssmCtx.fillRect(cx - 18, cy - 18, 36, 36);
+      ssmCtx.strokeStyle = "#22c55e";
+      ssmCtx.lineWidth = 2;
+      ssmCtx.beginPath();
+      ssmCtx.arc(cx, cy, 13, 0, Math.PI * 2);
+      ssmCtx.stroke();
+    }
+
+    // Heatmap overlay per 15x20 cell
+    var cellW = cw / W, cellH = ch / H;
+    for (var y = 0; y < H; y++) {
+      for (var x = 0; x < W; x++) {
+        var idx = y * W + x;
+        var norm = ssmState.view === "fg"
+          ? res.attn[idx] / Math.max(res.maxAttn, 1e-8)
+          : res.sinkOwn[idx];
+        var rgb = jetColor(norm);
+        var alpha = ssmState.view === "fg" ? Math.min(0.62, 0.08 + norm * 0.56) : (ssmState.sinkOn ? 0.52 : 0.0);
+        ssmCtx.fillStyle = "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + alpha.toFixed(2) + ")";
+        ssmCtx.fillRect(x * cellW, y * cellH, cellW + 0.5, cellH + 0.5);
+      }
+    }
+
+    // Faint 15x20 grid lines
+    ssmCtx.strokeStyle = "rgba(15,23,42,0.12)";
+    ssmCtx.lineWidth = 0.6;
+    for (var gx = 1; gx < W; gx++) {
+      ssmCtx.beginPath(); ssmCtx.moveTo(gx * cellW, 0); ssmCtx.lineTo(gx * cellW, ch); ssmCtx.stroke();
+    }
+    for (var gy = 1; gy < H; gy++) {
+      ssmCtx.beginPath(); ssmCtx.moveTo(0, gy * cellH); ssmCtx.lineTo(cw, gy * cellH); ssmCtx.stroke();
+    }
+
+    // Crosshair (+) for expected (u, v)
+    if (ssmState.view === "fg") {
+      var px = ((res.u + 1) * 0.5) * cw;
+      var py = ((res.v + 1) * 0.5) * ch;
+      ssmCtx.strokeStyle = "#00f5ff";
+      ssmCtx.lineWidth = 2.6;
+      ssmCtx.beginPath();
+      ssmCtx.moveTo(px - 10, py); ssmCtx.lineTo(px + 10, py);
+      ssmCtx.moveTo(px, py - 10); ssmCtx.lineTo(px, py + 10);
+      ssmCtx.stroke();
+      ssmCtx.fillStyle = "rgba(15,23,42,0.75)";
+      ssmCtx.fillRect(6, 6, 178, 22);
+      ssmCtx.fillStyle = "#f8fafc";
+      ssmCtx.font = "11.5px ui-monospace, monospace";
+      ssmCtx.fillText("Fg p=" + res.conf.toFixed(2) + " s=" + res.spread.toFixed(2), 12, 21);
+    } else {
+      ssmCtx.fillStyle = "rgba(15,23,42,0.75)";
+      ssmCtx.fillRect(6, 6, 200, 22);
+      ssmCtx.fillStyle = "#e0f2fe";
+      ssmCtx.font = "11.5px ui-monospace, monospace";
+      ssmCtx.fillText(ssmState.sinkOn ? ("Sink avg=" + res.sinkPct.toFixed(1) + "% (파랑=비움)") : "Sink OFF (배경 흡수 없음)", 12, 21);
+    }
+
+    // Update numeric cards
+    document.getElementById("m-conf").textContent = res.conf.toFixed(2);
+    var bConf = document.getElementById("b-conf");
+    bConf.style.width = Math.round(res.conf * 100) + "%";
+    bConf.style.background = (ssmState.scene === "empty" && res.conf > 0.5)
+      ? cssVar("--destructive", "#dc2626")
+      : cssVar("--chart-1", "#2563eb");
+    document.getElementById("m-sink").textContent = ssmState.sinkOn ? res.sinkPct.toFixed(1) + "%" : "OFF";
+    document.getElementById("b-sink").style.width = ssmState.sinkOn ? Math.round(res.sinkPct) + "%" : "0%";
+    document.getElementById("m-uv").textContent = "(" + (res.u >= 0 ? "+" : "") + res.u.toFixed(2) + ", " + (res.v >= 0 ? "+" : "") + res.v.toFixed(2) + ")";
+    document.getElementById("m-spread").textContent = res.spread.toFixed(2);
+
+    var explainEl = document.getElementById("ssm-explain");
+    if (ssmState.scene === "empty" && ssmState.sinkOn) {
+      explainEl.innerHTML = "<b>정상 억제:</b> 큐브가 없으니 <b>Sink</b>가 책상 전체(" + res.sinkPct.toFixed(1) + "%)를 빨아들였고, <b>Fg 확신도는 " + res.conf.toFixed(2) + "</b>로 조용히 내려갔습니다.";
+    } else if (ssmState.scene === "empty" && !ssmState.sinkOn) {
+      explainEl.innerHTML = "<b>Sink OFF 위험:</b> 큐브가 없는데도 Sink가 없어 <b>Fg가 책상 이음새에 확신도 " + res.conf.toFixed(2) + "로 오탐</b>합니다. 이것이 배경 과적합의 시작입니다.";
+    } else if (ssmState.scene === "clutter" && !ssmState.sinkOn) {
+      explainEl.innerHTML = "<b>중심 끌림 발생:</b> Sink가 없으면 접힘선·소품 점수가 남아 하늘색 십자(+)가 큐브에서 벗어납니다. <b>Sink ON</b>을 눌러 바로 비교해 보세요.";
+    } else if (ssmState.view === "sink" && ssmState.sinkOn) {
+      explainEl.innerHTML = "<b>Sink 히트맵 읽는 법:</b> 빨간 영역이 '버리는 배경'입니다. <b>큐브 자리만 파랗게 구멍이 뚫려</b> 있으면 완벽하게 분리된 상태입니다.";
+    } else {
+      explainEl.innerHTML = "<b>큐브 추적 중:</b> β(beta=" + ssmState.beta.toFixed(1) + ")를 올리면 가장 강한 칸에 더 뾰족하게 모이고(<code>spread</code> 감소), 낮추면 주변까지 넓게 평균냅니다.";
+    }
+  }
+
+  function updateCubeFromEvent(e) {
+    if (ssmState.scene === "empty") return;
+    var rect = ssmCanvas.getBoundingClientRect();
+    var rx = (e.clientX - rect.left) / rect.width;
+    var ry = (e.clientY - rect.top) / rect.height;
+    ssmState.cubeU = Math.max(-0.85, Math.min(0.85, rx * 2 - 1));
+    ssmState.cubeV = Math.max(-0.80, Math.min(0.60, ry * 2 - 1));
+    renderSSM();
+  }
+  ssmCanvas.addEventListener("pointerdown", function (e) {
+    ssmState.dragging = true;
+    ssmCanvas.setPointerCapture(e.pointerId);
+    updateCubeFromEvent(e);
+  });
+  ssmCanvas.addEventListener("pointermove", function (e) {
+    if (ssmState.dragging) updateCubeFromEvent(e);
+  });
+  ssmCanvas.addEventListener("pointerup", function () { ssmState.dragging = false; });
+
+  document.querySelectorAll("[data-scene]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ssmState.scene = btn.getAttribute("data-scene");
+      document.querySelectorAll("[data-scene]").forEach(function (b) { b.classList.toggle("active", b === btn); });
+      renderSSM();
+    });
+  });
+  document.querySelectorAll("[data-view]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ssmState.view = btn.getAttribute("data-view");
+      document.querySelectorAll("[data-view]").forEach(function (b) { b.classList.toggle("active", b === btn); });
+      renderSSM();
+    });
+  });
+  var sinkToggle = document.getElementById("sink-toggle");
+  sinkToggle.addEventListener("click", function () {
+    ssmState.sinkOn = !ssmState.sinkOn;
+    sinkToggle.textContent = ssmState.sinkOn ? "Background Sink ON" : "Background Sink OFF";
+    sinkToggle.classList.toggle("active", ssmState.sinkOn);
+    sinkToggle.classList.toggle("warn-active", !ssmState.sinkOn);
+    renderSSM();
+  });
+  var betaSlider = document.getElementById("beta-slider");
+  betaSlider.addEventListener("input", function () {
+    ssmState.beta = parseFloat(betaSlider.value);
+    document.getElementById("beta-val").textContent = ssmState.beta.toFixed(1);
+    renderSSM();
+  });
+
+  // ---------- 3) Interactive Simulator 2: K=2 vs K=4 naive vs K=4 regularized ----------
+  var k4Canvas = document.getElementById("k4-canvas");
+  var k4Ctx = k4Canvas.getContext("2d");
+  var k4State = { task: "single", mode: "k2" };
+
+  var TASKS = {
+    single: {
+      name: "단일 큐브 픽앤플레이스",
+      objects: [
+        { id: "grip", label: "파란 집게", x: 0.50, y: 0.87, w: 46, h: 40, color: "#2563eb" },
+        { id: "cube", label: "빨간 큐브", x: 0.62, y: 0.34, w: 32, h: 32, color: "#b91c1c" }
+      ],
+      bgMarkers: [
+        { label: "책상 이음새", x: 0.31, y: 0.42 },
+        { label: "벽 모서리", x: 0.86, y: 0.14 }
+      ],
+      modes: {
+        k2: {
+          badge: "OOD 안전 (현재 최고)", badgeCls: "ssm-badge-ok",
+          pins: [
+            { name: "Fg0", role: "파란 집게 끝", x: 0.50, y: 0.83, conf: 0.94, status: "ON", cls: "ssm-badge-ok", note: "집게 위치 추적" },
+            { name: "Fg1", role: "빨간 큐브", x: 0.62, y: 0.34, conf: 0.95, status: "ON", cls: "ssm-badge-ok", note: "목표 물체 추적 (OOD 12/18)" }
+          ],
+          summary: "<b>현재 상태(K=2):</b> 핀 2개가 집게와 큐브로 딱 맞습니다. 하지만 물체가 1개만 더 늘어나도 핀 자리가 모자랍니다."
+        },
+        k4_naive: {
+          badge: "OOD 위험 (배경 누수)", badgeCls: "ssm-badge-warn",
+          pins: [
+            { name: "Fg0", role: "파란 집게 끝", x: 0.50, y: 0.83, conf: 0.92, status: "ON", cls: "ssm-badge-ok", note: "집게 위치 추적" },
+            { name: "Fg1", role: "빨간 큐브", x: 0.62, y: 0.34, conf: 0.94, status: "ON", cls: "ssm-badge-ok", note: "목표 물체 추적" },
+            { name: "Fg2", role: "책상 이음새에 고정", x: 0.31, y: 0.42, conf: 0.78, status: "배경 누수", cls: "ssm-badge-warn", note: "div_loss가 억지로 밀어내 배경에 붙음" },
+            { name: "Fg3", role: "벽 모서리에 고정", x: 0.86, y: 0.14, conf: 0.64, status: "배경 누수", cls: "ssm-badge-warn", note: "낯선 방에서 좌표가 튀어 정책 혼란" }
+          ],
+          summary: "<b>단순 K=4의 함정:</b> 기존 <code>div_loss</code>는 꺼진 핀까지 서로 밀어내므로 남는 <b>Fg2, Fg3이 책상·벽 배경에 달라붙습니다.</b>"
+        },
+        k4_reg: {
+          badge: "OOD 안전 + 확장 여유", badgeCls: "ssm-badge-ok",
+          pins: [
+            { name: "Fg0", role: "파란 집게 끝", x: 0.50, y: 0.83, conf: 0.93, status: "ON", cls: "ssm-badge-ok", note: "집게 위치 추적" },
+            { name: "Fg1", role: "빨간 큐브", x: 0.62, y: 0.34, conf: 0.96, status: "ON", cls: "ssm-badge-ok", note: "목표 물체 추적" },
+            { name: "Fg2", role: "미사용 (Sink에 양보)", x: 0.18, y: 0.22, conf: 0.04, status: "자동 OFF", cls: "ssm-badge-off", note: "희소성 페널티로 조용히 꺼짐" },
+            { name: "Fg3", role: "미사용 (Sink에 양보)", x: 0.82, y: 0.72, conf: 0.03, status: "자동 OFF", cls: "ssm-badge-off", note: "배경 과적합 방지" }
+          ],
+          summary: "<b>보완된 K=4 (추천):</b> 단순 과제에서는 2개만 켜지고 <b>남는 2개는 conf ≈ 0.03~0.04로 자동 꺼짐</b> → 배경 누수를 막으면서 확장 여유를 확보합니다."
+        }
+      }
+    },
+    stack: {
+      name: "블록 쌓기 / 이동하는 상자",
+      objects: [
+        { id: "grip", label: "파란 집게", x: 0.50, y: 0.87, w: 46, h: 40, color: "#2563eb" },
+        { id: "cube", label: "빨간 큐브", x: 0.30, y: 0.38, w: 30, h: 30, color: "#b91c1c" },
+        { id: "box", label: "이동 목표 상자", x: 0.74, y: 0.30, w: 48, h: 38, color: "#0f766e" }
+      ],
+      bgMarkers: [
+        { label: "벽 모서리", x: 0.88, y: 0.12 }
+      ],
+      modes: {
+        k2: {
+          badge: "표현 부족 (목표 누락)", badgeCls: "ssm-badge-miss",
+          pins: [
+            { name: "Fg0", role: "파란 집게 끝", x: 0.50, y: 0.83, conf: 0.92, status: "ON", cls: "ssm-badge-ok", note: "집게 추적" },
+            { name: "Fg1", role: "큐브·상자 사이 흔들림", x: 0.52, y: 0.34, conf: 0.71, status: "핀 부족", cls: "ssm-badge-miss", note: "1개 핀이 2개 목표를 번갈아 보거나 평균냄" }
+          ],
+          summary: "<b>K=2 한계:</b> 집게 + 빨간 큐브 + 움직이는 상자 = 핵심 지점 <b>3개</b>인데 핀이 2개뿐이라 목표 상자 위치를 놓칩니다."
+        },
+        k4_naive: {
+          badge: "부분 누수 (1핀 배경)", badgeCls: "ssm-badge-warn",
+          pins: [
+            { name: "Fg0", role: "파란 집게 끝", x: 0.50, y: 0.83, conf: 0.93, status: "ON", cls: "ssm-badge-ok", note: "집게 추적" },
+            { name: "Fg1", role: "빨간 큐브", x: 0.30, y: 0.38, conf: 0.94, status: "ON", cls: "ssm-badge-ok", note: "들고 갈 물체 추적" },
+            { name: "Fg2", role: "이동 목표 상자", x: 0.74, y: 0.30, conf: 0.90, status: "ON", cls: "ssm-badge-ok", note: "놓을 목표 추적" },
+            { name: "Fg3", role: "벽 모서리에 고정", x: 0.88, y: 0.12, conf: 0.62, status: "배경 누수", cls: "ssm-badge-warn", note: "남는 1핀이 배경에 달라붙음" }
+          ],
+          summary: "<b>단순 K=4:</b> 3개 물체는 모두 잡지만, 남는 <b>Fg3 1개</b>가 여전히 배경 노이즈를 빨아들여 낯선 방에서 흔들립니다."
+        },
+        k4_reg: {
+          badge: "최적 (3개 자동 ON)", badgeCls: "ssm-badge-ok",
+          pins: [
+            { name: "Fg0", role: "파란 집게 끝", x: 0.50, y: 0.83, conf: 0.94, status: "ON", cls: "ssm-badge-ok", note: "집게 추적" },
+            { name: "Fg1", role: "빨간 큐브", x: 0.30, y: 0.38, conf: 0.95, status: "ON", cls: "ssm-badge-ok", note: "집을 물체 추적" },
+            { name: "Fg2", role: "이동 목표 상자", x: 0.74, y: 0.30, conf: 0.92, status: "ON", cls: "ssm-badge-ok", note: "놓을 목표 자동 할당" },
+            { name: "Fg3", role: "미사용 (Sink에 양보)", x: 0.16, y: 0.18, conf: 0.05, status: "자동 OFF", cls: "ssm-badge-off", note: "여유 1핀은 조용히 대기" }
+          ],
+          summary: "<b>보완된 K=4:</b> 과제에 필요한 <b>3개만 자동으로 켜지고</b>, 남는 1개는 스스로 꺼져 깔끔하게 일반화됩니다."
+        }
+      }
+    },
+    sort: {
+      name: "2색 큐브 분류 + 장애물",
+      objects: [
+        { id: "grip", label: "파란 집게", x: 0.50, y: 0.87, w: 46, h: 40, color: "#2563eb" },
+        { id: "c1", label: "빨간 큐브", x: 0.25, y: 0.35, w: 28, h: 28, color: "#b91c1c" },
+        { id: "c2", label: "노란 큐브", x: 0.75, y: 0.42, w: 28, h: 28, color: "#ca8a04" },
+        { id: "obs", label: "장애물 컵", x: 0.50, y: 0.45, w: 34, h: 34, color: "#6d28d9" }
+      ],
+      bgMarkers: [],
+      modes: {
+        k2: {
+          badge: "심각한 핀 부족", badgeCls: "ssm-badge-miss",
+          pins: [
+            { name: "Fg0", role: "파란 집게 끝", x: 0.50, y: 0.83, conf: 0.91, status: "ON", cls: "ssm-badge-ok", note: "집게 추적" },
+            { name: "Fg1", role: "물체 3개 중 평균/누락", x: 0.50, y: 0.41, conf: 0.58, status: "핀 부족", cls: "ssm-badge-miss", note: "큐브 2개와 장애물을 동시에 표현 불가" }
+          ],
+          summary: "<b>K=2 한계:</b> 추적 대상이 4개인데 핀이 2개뿐이라 장애물·보조 큐브 정보를 버리게 됩니다."
+        },
+        k4_naive: {
+          badge: "전부 사용 (작동)", badgeCls: "ssm-badge-ok",
+          pins: [
+            { name: "Fg0", role: "파란 집게 끝", x: 0.50, y: 0.83, conf: 0.92, status: "ON", cls: "ssm-badge-ok", note: "집게 추적" },
+            { name: "Fg1", role: "빨간 큐브", x: 0.25, y: 0.35, conf: 0.93, status: "ON", cls: "ssm-badge-ok", note: "빨간 물체" },
+            { name: "Fg2", role: "노란 큐브", x: 0.75, y: 0.42, conf: 0.90, status: "ON", cls: "ssm-badge-ok", note: "노란 물체" },
+            { name: "Fg3", role: "장애물 컵", x: 0.50, y: 0.45, conf: 0.86, status: "ON", cls: "ssm-badge-ok", note: "회피 대상" }
+          ],
+          summary: "<b>단순 K=4:</b> 4개 핀이 모두 쓰이는 과제에서는 남는 핀이 없어 배경 누수가 적습니다."
+        },
+        k4_reg: {
+          badge: "최적 (4개 전부 자동 ON)", badgeCls: "ssm-badge-ok",
+          pins: [
+            { name: "Fg0", role: "파란 집게 끝", x: 0.50, y: 0.83, conf: 0.94, status: "ON", cls: "ssm-badge-ok", note: "집게 추적" },
+            { name: "Fg1", role: "빨간 큐브", x: 0.25, y: 0.35, conf: 0.95, status: "ON", cls: "ssm-badge-ok", note: "빨간 물체 자동 할당" },
+            { name: "Fg2", role: "노란 큐브", x: 0.75, y: 0.42, conf: 0.91, status: "ON", cls: "ssm-badge-ok", note: "노란 물체 자동 할당" },
+            { name: "Fg3", role: "장애물 컵", x: 0.50, y: 0.45, conf: 0.88, status: "ON", cls: "ssm-badge-ok", note: "회피 대상 자동 할당" }
+          ],
+          summary: "<b>보완된 K=4:</b> 하나의 동일한 모델 구조로, 단순 과제에선 2개만·복잡 과제에선 <b>4개 전부 자동 활성화</b>됩니다."
+        }
+      }
+    }
+  };
+
+  var PIN_COLORS = ["#06b6d4", "#10b981", "#f59e0b", "#ec4899"];
+
+  function renderK4() {
+    var task = TASKS[k4State.task];
+    var md = task.modes[k4State.mode];
+    var cw = k4Canvas.width, ch = k4Canvas.height;
+
+    k4Ctx.fillStyle = "#e7e5e0";
+    k4Ctx.fillRect(0, 0, cw, ch);
+    // subtle desk seam
+    k4Ctx.fillStyle = "#c7c3ba";
+    k4Ctx.fillRect(cw * 0.31 - 2, 0, 4, ch);
+    // wall line top
+    k4Ctx.fillStyle = "#d1d5db";
+    k4Ctx.fillRect(0, 0, cw, ch * 0.16);
+    k4Ctx.fillStyle = "#64748b";
+    k4Ctx.font = "11px sans-serif";
+    k4Ctx.fillText("배경(벽/이음새)", 10, 20);
+
+    // objects
+    task.objects.forEach(function (o) {
+      var ox = o.x * cw - o.w / 2;
+      var oy = o.y * ch - o.h / 2;
+      k4Ctx.fillStyle = o.color;
+      k4Ctx.fillRect(ox, oy, o.w, o.h);
+      k4Ctx.fillStyle = "#1e293b";
+      k4Ctx.font = "10.5px sans-serif";
+      k4Ctx.textAlign = "center";
+      k4Ctx.fillText(o.label, o.x * cw, o.y * ch + o.h / 2 + 13);
+    });
+    k4Ctx.textAlign = "left";
+
+    // pins
+    md.pins.forEach(function (p, i) {
+      var px = p.x * cw, py = p.y * ch;
+      var isOff = p.status === "자동 OFF";
+      var isWarn = p.status === "배경 누수";
+      var col = isOff ? "#94a3b8" : (isWarn ? "#ef4444" : PIN_COLORS[i]);
+
+      k4Ctx.save();
+      if (isOff) k4Ctx.setLineDash([4, 3]);
+      k4Ctx.strokeStyle = col;
+      k4Ctx.lineWidth = isOff ? 1.5 : 2.5;
+      k4Ctx.beginPath();
+      k4Ctx.arc(px, py, isWarn ? 18 : 15, 0, Math.PI * 2);
+      k4Ctx.stroke();
+      k4Ctx.restore();
+
+      k4Ctx.strokeStyle = col;
+      k4Ctx.lineWidth = 2;
+      k4Ctx.beginPath();
+      k4Ctx.moveTo(px - 6, py); k4Ctx.lineTo(px + 6, py);
+      k4Ctx.moveTo(px, py - 6); k4Ctx.lineTo(px, py + 6);
+      k4Ctx.stroke();
+
+      k4Ctx.fillStyle = "rgba(15,23,42,0.82)";
+      k4Ctx.fillRect(px - 22, py - 31, 44, 15);
+      k4Ctx.fillStyle = "#f8fafc";
+      k4Ctx.font = "bold 10px ui-monospace, monospace";
+      k4Ctx.textAlign = "center";
+      k4Ctx.fillText(p.name, px, py - 20);
+      k4Ctx.textAlign = "left";
+    });
+
+    // badge
+    var badge = document.getElementById("k4-ood-badge");
+    badge.textContent = md.badge;
+    badge.className = "ssm-badge " + md.badgeCls;
+
+    // pin cards
+    var listEl = document.getElementById("k4-pin-list");
+    listEl.innerHTML = md.pins.map(function (p, i) {
+      var dotColor = p.status === "자동 OFF" ? "#94a3b8" : (p.status === "배경 누수" ? "#ef4444" : PIN_COLORS[i]);
+      return (
+        '<div class="ssm-pin-card">' +
+          '<div class="ssm-pin-head">' +
+            '<span><span class="ssm-dot" style="background:' + dotColor + ';"></span>' + p.name + ' · ' + p.role + '</span>' +
+            '<span class="ssm-badge ' + p.cls + '">' + p.status + ' (' + p.conf.toFixed(2) + ')</span>' +
+          '</div>' +
+          '<div class="ssm-bar-track" style="height:6px;"><div class="ssm-bar-fill" style="width:' + Math.round(p.conf * 100) + '%;background:' + dotColor + ';"></div></div>' +
+          '<div class="ssm-pin-desc">' + p.note + '</div>' +
+        '</div>'
+      );
+    }).join("");
+
+    document.getElementById("k4-summary").innerHTML = md.summary;
+  }
+
+  document.querySelectorAll("[data-task]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      k4State.task = btn.getAttribute("data-task");
+      document.querySelectorAll("[data-task]").forEach(function (b) { b.classList.toggle("active", b === btn); });
+      renderK4();
+    });
+  });
+  document.querySelectorAll("[data-mode]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      k4State.mode = btn.getAttribute("data-mode");
+      document.querySelectorAll("[data-mode]").forEach(function (b) { b.classList.toggle("active", b === btn); });
+      renderK4();
+    });
+  });
+
+  // Initial render
+  setArchK(2);
+  renderDiv();
+  renderSSM();
+  renderK4();
+})();
+</script>
+</body>
+</html>
