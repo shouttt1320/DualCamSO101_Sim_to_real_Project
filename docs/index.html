@@ -466,6 +466,82 @@
     .stage-points li { margin-bottom: 4px; }
     .stage-points li:last-child { margin-bottom: 0; }
 
+    /* Stage In-Context Visuals */
+    .stage-visuals {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px dashed var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .stage-media-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .stage-diagram {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .stage-diagram-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      margin: 0 0 8px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .stage-diagram svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .mini-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .mini-bar-item {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 12px;
+    }
+    .mini-bar-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--text-muted);
+    }
+    .mini-bar-head strong {
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .mini-bar-track {
+      height: 9px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .mini-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+    .mini-note {
+      margin: 8px 0 0;
+      font-size: 11.5px;
+      color: var(--text-subtle);
+      line-height: 1.45;
+    }
+
     .stage-transition {
       position: relative;
       margin: 0 0 0 28px;
@@ -813,6 +889,9 @@
       .chart-row { grid-template-columns: 1fr; gap: 6px; }
       .chart-nums { text-align: left; }
     }
+    @media (max-width: 780px) {
+      .stage-media-2 { grid-template-columns: 1fr; }
+    }
 
     @media print {
       .sidebar, .filter-bar, .sidebar-controls { display: none !important; }
@@ -840,9 +919,8 @@
         <ul class="nav-list">
           <li><a href="#overview">프로젝트 요약 &amp; KPI</a></li>
           <li><a href="#demos">시뮬 · 실물 데모 영상</a></li>
-          <li><a href="#roadmap">전체 진화 로드맵</a></li>
+          <li><a href="#roadmap">진화 로드맵 &amp; 시각화</a></li>
           <li><a href="#benchmarks">6종 벤치마크 &amp; 실물 대조</a></li>
-          <li><a href="#visuals">정렬 · 히트맵 시각화</a></li>
         </ul>
       </div>
 
@@ -995,7 +1073,7 @@
         <div class="section-head">
           <div>
             <h3>전체 프로젝트 진화 로드맵 (1단계 → 7단계)</h3>
-            <p>각 단계에서 무엇을 만들었고, 어떤 한계·발견 때문에 다음 단계로 전환했는지 인과 흐름으로 정리했습니다.</p>
+            <p>각 단계에서 무엇을 만들었고, 어떤 사진·도식·지표 때문에 다음 단계로 전환했는지 인과 흐름으로 정리했습니다. (이미지는 클릭 시 확대됩니다.)</p>
           </div>
         </div>
 
@@ -1016,6 +1094,18 @@
               <li><strong>물리 · IK 안정화:</strong> <code>12.5°</code> 밀착 파지, 비대칭 조 오프셋(<code>+1.8cm</code>), 접촉 마진 <code>1mm</code>, 유연 토크(<code>1.5 N·m</code>) 튜닝으로 시뮬레이션 자동 수집기 완성.</li>
               <li><strong>기본 DINOv2-ACT 학습:</strong> 관절 커닝(Causal Confusion)을 규명해 사각지대 제외 조건부 <code>qpos</code> 드롭아웃 · 가중 샘플링 · <code>CHUNK_SIZE=100</code>을 도입, 정면 Pick-and-Place 상자 상공 운반율 <strong>30/36 (83.3%)</strong> 달성.</li>
             </ul>
+            <div class="stage-visuals">
+              <div class="stage-media-2">
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/sim_perspective.png" alt="Isaac Sim RealWall Digital Twin Scene" loading="lazy" />
+                  <figcaption><strong>Isaac Sim 디지털 트윈 씬:</strong> SO-101 양안 모델·타깃 상자·접이식 테이블과 우안 카메라 시야(우측)를 물리·충돌 파라미터와 함께 구축.</figcaption>
+                </figure>
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/sim_dual_cam_sight.png" alt="Dual Wrist Camera Simulated Views" loading="lazy" />
+                  <figcaption><strong>손목 좌·우 양안 카메라 시야:</strong> <code>25°</code> 하향 · <code>15°</code> 내향 마운트로 파지 영역과 주변 사각지대 탐색을 동시에 커버.</figcaption>
+                </figure>
+              </div>
+            </div>
           </div>
           <div class="stage-transition">
             <div class="transition-box">
@@ -1039,6 +1129,61 @@
               <li><strong>사각지대 능동 탐색 전환:</strong> 작업 각도를 <code>±55°</code>로 넓혀 좌우 스캔 → 시선 정렬 → 파지 파이프라인(<code>13/21, 61.9%</code>)을 구축하고, 좌측 <code>-45°</code> 실패 원인(<code>pivot_xy</code> 누락 · 데이터 공백)을 보정.</li>
               <li><strong>1차 도메인 랜덤화(DR) &amp; 지터 규명:</strong> 조명 · 책상 PBR 21종 · 방해물 · 카메라 지터를 추가하고, 수집기만 지터 각도를 아는 정보 비대칭(<code>±2.5° → 1.3cm 오차</code>)을 발견해 지터를 <code>±0.5°</code>로 축소.</li>
             </ul>
+            <div class="stage-visuals">
+              <div class="stage-media-2">
+                <div class="stage-diagram">
+                  <div class="stage-diagram-title">
+                    <span>±55° 능동 탐색 작업 공간 &amp; 지터 축소 도식</span>
+                    <span class="pill">Top-Down</span>
+                  </div>
+                  <svg viewBox="0 0 360 175" role="img" aria-label="능동 탐색 스캔 각도 ±55° 및 지터 축소 도식">
+                    <rect x="8" y="8" width="344" height="159" rx="10" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1"/>
+                    <!-- ±55° scan sector -->
+                    <path d="M180,136 L98,38 A128,128 0 0,1 262,38 Z" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.3" stroke-dasharray="5,4"/>
+                    <!-- Blind spot side cues -->
+                    <text x="58" y="82" font-size="10.5" font-weight="700" text-anchor="middle" fill="var(--warn)">좌 -55°</text>
+                    <text x="302" y="82" font-size="10.5" font-weight="700" text-anchor="middle" fill="var(--warn)">우 +55°</text>
+                    <!-- Stereo FOV center cone -->
+                    <path d="M180,136 L146,56 A86,86 0 0,1 214,56 Z" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.2"/>
+                    <text x="180" y="64" font-size="9.8" font-weight="700" text-anchor="middle" fill="var(--success)">초기 시야</text>
+                    <!-- Target cube dots -->
+                    <rect x="111" y="54" width="12" height="12" rx="2" fill="var(--danger)"/>
+                    <rect x="237" y="56" width="12" height="12" rx="2" fill="var(--danger)"/>
+                    <!-- Pivot & Jitter note -->
+                    <circle cx="180" cy="136" r="10" fill="var(--accent)"/>
+                    <text x="180" y="139.5" font-size="8.5" font-weight="700" text-anchor="middle" fill="#ffffff">J1</text>
+                    <text x="180" y="159" font-size="9.8" text-anchor="middle" fill="var(--text-muted)">pivot_xy=[0.0388, 0] 보정 · 카메라 지터 ±2.5° → ±0.5°</text>
+                    <!-- Arc arrows -->
+                    <text x="180" y="25" font-size="10.5" font-weight="700" text-anchor="middle" fill="var(--accent)">스캔 → 시선 정렬 → 양안 스테레오 파지</text>
+                  </svg>
+                </div>
+                <div class="stage-diagram">
+                  <div class="stage-diagram-title">
+                    <span>21-pt 시뮬 성공률 추이 (지터·PnP 동기화)</span>
+                    <span class="pill accent">21-Point</span>
+                  </div>
+                  <div class="mini-bars">
+                    <div class="mini-bar-item">
+                      <div class="mini-bar-head"><span>Baseline (<code>default_clean</code>)</span><strong>13/21 (61.9%)</strong></div>
+                      <div class="mini-bar-track"><div class="mini-bar-fill" style="width:61.9%; background:var(--text-subtle);"></div></div>
+                    </div>
+                    <div class="mini-bar-item">
+                      <div class="mini-bar-head"><span>1차 DR (<code>±2.5°</code> 지터, 정보 비대칭)</span><strong style="color:var(--danger);">5/21 (23.8%)</strong></div>
+                      <div class="mini-bar-track"><div class="mini-bar-fill" style="width:23.8%; background:var(--danger);"></div></div>
+                    </div>
+                    <div class="mini-bar-item">
+                      <div class="mini-bar-head"><span>2차 DR (지터 제거, 195 ep)</span><strong>14/21 (66.7%)</strong></div>
+                      <div class="mini-bar-track"><div class="mini-bar-fill" style="width:66.7%; background:var(--accent);"></div></div>
+                    </div>
+                    <div class="mini-bar-item">
+                      <div class="mini-bar-head"><span>3차 PnP 카메라 동기화 (239 ep)</span><strong style="color:var(--success);">18/21 (85.7%)</strong></div>
+                      <div class="mini-bar-track"><div class="mini-bar-fill" style="width:85.7%; background:var(--success);"></div></div>
+                    </div>
+                  </div>
+                  <p class="mini-note">지터 정보 비대칭 해소와 <code>cv2.solvePnP</code> 초점거리 동기화로 스테레오 3D 오차 <code>9.59mm → 6.82mm</code> 개선.</p>
+                </div>
+              </div>
+            </div>
           </div>
           <div class="stage-transition">
             <div class="transition-box">
@@ -1062,6 +1207,58 @@
               <li><strong>동결 DINOv2 히트맵 실물 검증:</strong> 동결 <code>dinov2_vits14_reg</code> 384-D 출력에 직결한 히트맵(<code>v4</code>)이 실물 학습 0회로 정확도 <strong>87.8%</strong> · 흰 책상 오탐 해소(<code>p_vis 0.051/0.303</code>) · 접근 오차 <code>23.9px</code>를 달성.</li>
               <li><strong><code>0-tok</code> 인과 분석:</strong> 추론 시 큐브 요약 토큰 2개를 강제로 <code>0</code>으로 꺼도 ACT 출력 차이가 <code>0.1°</code>뿐이었고, 실물 빈 책상에서도 여전히 GRASP 오작동이 발생.</li>
             </ul>
+            <div class="stage-visuals">
+              <div class="stage-media-2">
+                <div class="stage-diagram">
+                  <div class="stage-diagram-title">
+                    <span>0-tok 인과 실험 (600패치 과적합 증명)</span>
+                    <span class="pill warn">Causal Test</span>
+                  </div>
+                  <svg viewBox="0 0 360 155" role="img" aria-label="0-tok 인과 분석 도식: 600패치가 큐브 토큰 2개를 압도">
+                    <rect x="8" y="8" width="344" height="139" rx="10" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1"/>
+                    <!-- 600 patch box -->
+                    <rect x="20" y="26" width="134" height="44" rx="7" fill="var(--danger-soft)" stroke="var(--danger)" stroke-width="1.4"/>
+                    <text x="87" y="45" font-size="11" font-weight="700" text-anchor="middle" fill="var(--danger)">원본 패치 600개</text>
+                    <text x="87" y="61" font-size="9.5" text-anchor="middle" fill="var(--text-muted)">pos_embed norm 20.91</text>
+                    <!-- 2 cube token box crossed -->
+                    <rect x="20" y="84" width="134" height="44" rx="7" fill="var(--surface-alt)" stroke="var(--border-strong)" stroke-width="1.2" stroke-dasharray="4,3"/>
+                    <text x="87" y="103" font-size="11" font-weight="700" text-anchor="middle" fill="var(--text-muted)">큐브 요약 토큰 2개 = 0</text>
+                    <text x="87" y="119" font-size="9.5" text-anchor="middle" fill="var(--text-subtle)">pos_embed norm 1.83</text>
+                    <!-- Arrows -->
+                    <line x1="154" y1="48" x2="210" y2="68" stroke="var(--danger)" stroke-width="2.6"/>
+                    <line x1="154" y1="106" x2="210" y2="86" stroke="var(--text-subtle)" stroke-width="1.2" stroke-dasharray="4,3"/>
+                    <text x="182" y="49" font-size="9.2" font-weight="700" text-anchor="middle" fill="var(--danger)">의존</text>
+                    <text x="182" y="110" font-size="9.2" text-anchor="middle" fill="var(--text-subtle)">무시</text>
+                    <!-- ACT output -->
+                    <rect x="212" y="48" width="126" height="58" rx="8" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.4"/>
+                    <text x="275" y="70" font-size="11.5" font-weight="700" text-anchor="middle" fill="var(--text)">ACT 출력 변화</text>
+                    <text x="275" y="90" font-size="15" font-weight="800" text-anchor="middle" fill="var(--warn)">Δ 0.1° 뿐</text>
+                    <text x="275" y="138" font-size="9.5" text-anchor="middle" fill="var(--text-muted)">→ 600개 배경 패치를 물리적으로 차단하기로 결정</text>
+                  </svg>
+                </div>
+                <div class="stage-diagram">
+                  <div class="stage-diagram-title">
+                    <span>동결 DINOv2 히트맵 실물 지표 (v3 → v4)</span>
+                    <span class="pill success">Real Eval</span>
+                  </div>
+                  <div class="mini-bars">
+                    <div class="mini-bar-item">
+                      <div class="mini-bar-head"><span>원목 바닥 정확도 (<code>v3 → v4</code>)</span><strong>75.6% → 87.8%</strong></div>
+                      <div class="mini-bar-track"><div class="mini-bar-fill" style="width:87.8%; background:var(--success);"></div></div>
+                    </div>
+                    <div class="mini-bar-item">
+                      <div class="mini-bar-head"><span>빈 화면 정답률 TNR (<code>v3 → v4</code>)</span><strong>4.1% → 52.1%</strong></div>
+                      <div class="mini-bar-track"><div class="mini-bar-fill" style="width:52.1%; background:var(--accent);"></div></div>
+                    </div>
+                    <div class="mini-bar-item">
+                      <div class="mini-bar-head"><span>접근 구간 큐브 오차 (<code>80.4px → 23.9px</code>)</span><strong style="color:var(--success);">-70.3% 감소</strong></div>
+                      <div class="mini-bar-track"><div class="mini-bar-fill" style="width:29.7%; background:var(--warn);"></div></div>
+                    </div>
+                  </div>
+                  <p class="mini-note">흰 책상 대기 오탐(<code>p_vis 0.646 → 0.303</code>)은 해소됐으나, ACT가 600패치에 의존해 실물 오작동이 지속됨.</p>
+                </div>
+              </div>
+            </div>
           </div>
           <div class="stage-transition">
             <div class="transition-box">
@@ -1085,6 +1282,59 @@
               <li><strong>50% 오버레이 기하 정렬:</strong> 실물 4장면 기준으로 시뮬 카메라 화각·위치·각도를 최적화해 그리퍼 IoU를 좌 <code>0.436→0.774</code> · 우 <code>0.206→0.635</code>까지 정합.</li>
               <li><strong>첫 실물 Sim-to-Real 파지 &amp; 데이터 정화:</strong> 600패치를 차단한 <code>14-D State-ACT</code>(<code>9.87M</code>)로 <strong>첫 실물 자율 파지 성공</strong>. 이어 실물 사각지대 헛손질의 원인(티처 <code>true_cube</code> 폴백 <code>54/87</code>건)을 제거·재수집(<code>112</code>개)해 확장 시뮬 파지 <strong>16/18 (88.9%)</strong> 달성.</li>
             </ul>
+            <div class="stage-visuals">
+              <div class="stage-diagram">
+                <div class="stage-diagram-title">
+                  <span>14-D State-ACT 정보 병목 분리 아키텍처</span>
+                  <span class="pill success">9.87M · 22분 학습</span>
+                </div>
+                <svg viewBox="0 0 760 112" role="img" aria-label="14차원 State-ACT 정보 병목 분리 구조도">
+                  <rect x="8" y="20" width="118" height="58" rx="8" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.2"/>
+                  <text x="67" y="45" font-size="11.5" font-weight="700" text-anchor="middle" fill="var(--text)">양안 RGB</text>
+                  <text x="67" y="63" font-size="10" text-anchor="middle" fill="var(--text-muted)">Left / Right</text>
+
+                  <line x1="126" y1="49" x2="156" y2="49" stroke="var(--text-subtle)" stroke-width="1.8"/>
+                  <rect x="158" y="20" width="136" height="58" rx="8" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.2"/>
+                  <text x="226" y="45" font-size="11.5" font-weight="700" text-anchor="middle" fill="var(--text)">동결 백본 + 헤드</text>
+                  <text x="226" y="63" font-size="10" text-anchor="middle" fill="var(--text-muted)">385 params (단독 학습)</text>
+
+                  <!-- Blocked 600 patch line -->
+                  <path d="M294,28 Q350,2 406,24" fill="none" stroke="var(--danger)" stroke-width="1.5" stroke-dasharray="4,3"/>
+                  <rect x="309" y="4" width="84" height="19" rx="9" fill="var(--danger-soft)" stroke="var(--danger)" stroke-width="1"/>
+                  <text x="351" y="17" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--danger)">✕ 600패치 차단</text>
+
+                  <line x1="294" y1="54" x2="328" y2="54" stroke="var(--accent)" stroke-width="2"/>
+                  <rect x="330" y="28" width="142" height="50" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+                  <text x="401" y="49" font-size="11" font-weight="700" text-anchor="middle" fill="var(--accent)">8-D 큐브 상태</text>
+                  <text x="401" y="66" font-size="9.8" text-anchor="middle" fill="var(--text-muted)">[p, u, v, area] × 2안</text>
+
+                  <rect x="352" y="84" width="98" height="22" rx="11" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1"/>
+                  <text x="401" y="99" font-size="9.8" font-weight="700" text-anchor="middle" fill="var(--text)">+ 6-D qpos</text>
+
+                  <line x1="472" y1="54" x2="508" y2="54" stroke="var(--success)" stroke-width="2"/>
+                  <text x="490" y="46" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--success)">14-D</text>
+
+                  <rect x="510" y="20" width="126" height="58" rx="8" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.5"/>
+                  <text x="573" y="45" font-size="11.5" font-weight="700" text-anchor="middle" fill="var(--success)">State-ACT</text>
+                  <text x="573" y="63" font-size="10" text-anchor="middle" fill="var(--text-muted)">H=4 → 100×6 Chunk</text>
+
+                  <line x1="636" y1="49" x2="664" y2="49" stroke="var(--success)" stroke-width="1.8"/>
+                  <rect x="666" y="20" width="86" height="58" rx="8" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.2"/>
+                  <text x="709" y="45" font-size="11" font-weight="700" text-anchor="middle" fill="var(--text)">실물 SO-101</text>
+                  <text x="709" y="63" font-size="10" text-anchor="middle" fill="var(--success)">첫 파지 성공</text>
+                </svg>
+              </div>
+              <div class="stage-media-2">
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/camera_align_side_left.png" alt="Real-to-Sim 50% Overlay Camera Alignment" loading="lazy" />
+                  <figcaption><strong>Real-to-Sim 50% 오버레이 정렬:</strong> 좌안 그리퍼 IoU <code>0.436 → 0.774</code>, 측면 큐브 중심 오차 <code>74.6px → 6.4px</code>.</figcaption>
+                </figure>
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/dataset_distribution.png" alt="Stratified Dataset Distribution" loading="lazy" />
+                  <figcaption><strong>3×3 계층화 데이터 분포 (<code>112</code>개):</strong> 폴백 치팅 <code>0</code>건, 근/중/원거리 및 좌/정/우 각도 균등 분포.</figcaption>
+                </figure>
+              </div>
+            </div>
           </div>
           <div class="stage-transition">
             <div class="transition-box">
@@ -1108,6 +1358,49 @@
               <li><strong>단일 프레임 Ablation:</strong> 실물 8프레임 오차에서 <code>ResNet-18 Frozen</code>이 <strong>15.7px</strong>(<code>2.83ms</code>)로 1위, 반면 <code>Fine-tuned</code>는 시뮬 <code>98.5%</code> 과적합 후 근접 가림 <code>101.6px</code> 이탈.</li>
               <li><strong>2×2 교차 검증 (Cross-Over 입증):</strong> J3 서보 교체·6축 보호(<code>29/29</code>)·50Hz 동기화 후 평가. <strong><code>dinov2_state_act</code>가 시뮬 15/18 (83.3%) · 실물 3/4 (75.0%)</strong>로 종합 1위, E2E 2종은 실물 상자 앞 <code>10°</code> 부족으로 모두 투하 실패(<code>0/4</code>).</li>
             </ul>
+            <div class="stage-visuals">
+              <div class="stage-media-2">
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/backbone_summary_chart.png" alt="Backbone Comparison Summary Chart" loading="lazy" />
+                  <figcaption><strong>백본 Ablation 차트:</strong> 시뮬 1위(<code>ResNet-18 FT 98.5%</code>)와 실물 1위(<code>ResNet-18 Frozen 15.7px</code>) 역전 확인.</figcaption>
+                </figure>
+                <div class="stage-diagram" style="display:flex; flex-direction:column; justify-content:center;">
+                  <div class="stage-diagram-title">
+                    <span>실물 4-pt 2×2 Cross-Over 요약</span>
+                    <span class="pill success">Zero-Shot Real</span>
+                  </div>
+                  <div class="mini-bars">
+                    <div class="mini-bar-item">
+                      <div class="mini-bar-head"><span><code>dinov2_state_act</code> (안착)</span><strong style="color:var(--success);">3/4 (75%)</strong></div>
+                      <div class="mini-bar-track"><div class="mini-bar-fill" style="width:75%; background:var(--success);"></div></div>
+                    </div>
+                    <div class="mini-bar-item">
+                      <div class="mini-bar-head"><span><code>resnet18_state_act</code> (안착)</span><strong>1/4 (25%)</strong></div>
+                      <div class="mini-bar-track"><div class="mini-bar-fill" style="width:25%; background:var(--accent);"></div></div>
+                    </div>
+                    <div class="mini-bar-item">
+                      <div class="mini-bar-head"><span><code>resnet18_e2e_act</code> (파지 3/4 · 안착)</span><strong style="color:var(--danger);">0/4 (0%)</strong></div>
+                      <div class="mini-bar-track"><div class="mini-bar-fill" style="width:75%; background:var(--warn); opacity:0.45;"></div></div>
+                    </div>
+                    <div class="mini-bar-item">
+                      <div class="mini-bar-head"><span><code>dinov2_e2e_act</code> (파지 1/4 · 안착)</span><strong style="color:var(--danger);">0/4 (0%)</strong></div>
+                      <div class="mini-bar-track"><div class="mini-bar-fill" style="width:25%; background:var(--danger); opacity:0.45;"></div></div>
+                    </div>
+                  </div>
+                  <p class="mini-note">흐린 막대는 파지 비율, E2E 2종 모두 실물 상자 앞 <code>10°</code> 부족으로 조기 투하(안착 <code>0/4</code>).</p>
+                </div>
+              </div>
+              <div class="stage-media-2">
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/heatmap_compare_left.png" alt="Real Heatmap Compare Left Camera" loading="lazy" />
+                  <figcaption><strong>실물 좌안 4장면 히트맵 비교:</strong> DINOv2(Stage3/15ep) vs ResNet-18(Frozen/Fine-tuned) 예측 확률 맵과 중심점 오차.</figcaption>
+                </figure>
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/heatmap_compare_right.png" alt="Real Heatmap Compare Right Camera" loading="lazy" />
+                  <figcaption><strong>실물 우안 4장면 히트맵 비교:</strong> <code>ResNet-18 FT</code>의 근접 가림 프레임 <code>101.6px</code> 이탈과 <code>ResNet-18 Frozen</code>의 <code>5.1px</code> 안정성 대조.</figcaption>
+                </figure>
+              </div>
+            </div>
           </div>
           <div class="stage-transition">
             <div class="transition-box">
@@ -1132,6 +1425,49 @@
               <li><strong>v2 확장 데이터 수직 꽂기 규명·복구:</strong> 원거리·재시도 확장 <code>v2</code>에서 발생한 실물 근거리 수직 꽂기 원인(<code>Pre-Hover 107/122</code> IK 뒤집힘)을 규명해 수평 Hard Guard·자동 검수 적용(파일럿 수직 자세 <strong>0/10</strong>, <code>test_real_safety 33/33</code>).</li>
             </ul>
             <a class="guide-cta-soft" href="spatial_softmax_k4_guide.html">Spatial Softmax &amp; K=4 인터랙티브 가이드 열기 →</a>
+            <div class="stage-visuals">
+              <div class="stage-diagram">
+                <div class="stage-diagram-title">
+                  <span>무라벨 Spatial Softmax + Background Sink 구조</span>
+                  <span class="pill success">라벨 0건 · v2 IK 107/122 → 0/156 복구</span>
+                </div>
+                <svg viewBox="0 0 760 100" role="img" aria-label="Spatial Softmax와 Background Sink 경쟁 구조도">
+                  <rect x="8" y="20" width="128" height="58" rx="8" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.2"/>
+                  <text x="72" y="45" font-size="11" font-weight="700" text-anchor="middle" fill="var(--text)">ResNet-18 특징</text>
+                  <text x="72" y="63" font-size="10" text-anchor="middle" fill="var(--text-muted)">512 × 15 × 20</text>
+
+                  <line x1="136" y1="49" x2="164" y2="49" stroke="var(--text-subtle)" stroke-width="1.8"/>
+                  <rect x="166" y="14" width="174" height="70" rx="8" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.4"/>
+                  <text x="253" y="34" font-size="11" font-weight="700" text-anchor="middle" fill="var(--accent)">1×1 Conv + 채널 Softmax</text>
+                  <rect x="178" y="43" width="70" height="30" rx="5" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.1"/>
+                  <text x="213" y="62" font-size="10" font-weight="700" text-anchor="middle" fill="var(--success)">Fg0, Fg1</text>
+                  <rect x="258" y="43" width="70" height="30" rx="5" fill="var(--danger-soft)" stroke="var(--danger)" stroke-width="1.1" stroke-dasharray="3,2"/>
+                  <text x="293" y="62" font-size="10" font-weight="700" text-anchor="middle" fill="var(--danger)">Sink (폐기)</text>
+
+                  <line x1="340" y1="49" x2="372" y2="49" stroke="var(--success)" stroke-width="2"/>
+                  <rect x="374" y="20" width="144" height="58" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4"/>
+                  <text x="446" y="44" font-size="11" font-weight="700" text-anchor="middle" fill="var(--accent)">Spatial Softmax</text>
+                  <text x="446" y="62" font-size="9.8" text-anchor="middle" fill="var(--text-muted)">[conf, u, v, spread]×2×2</text>
+
+                  <line x1="518" y1="49" x2="554" y2="49" stroke="var(--success)" stroke-width="2"/>
+                  <text x="536" y="41" font-size="9.2" font-weight="700" text-anchor="middle" fill="var(--success)">16-D</text>
+
+                  <rect x="556" y="20" width="196" height="58" rx="8" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.4"/>
+                  <text x="654" y="44" font-size="11" font-weight="700" text-anchor="middle" fill="var(--success)">22-D State-ACT (+6-D qpos)</text>
+                  <text x="654" y="62" font-size="9.8" text-anchor="middle" fill="var(--text-muted)">OOD 파지 15/18 (0.0%p) · 7.64ms</text>
+                </svg>
+              </div>
+              <div class="stage-media-2">
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/v1_ssm_ood_left.png" alt="v1 SSM+Sink OOD Left Camera Overlay" loading="lazy" />
+                  <figcaption><strong>v1 SSM+Sink OOD 좌안 (월넛 책상):</strong> <code>Sink</code>가 배경 <code>84.66%</code>를 흡수하고 <code>Fg0</code>가 큐브를 <code>14~26px</code>로 포착 (OOD 파지 <code>15/18</code>).</figcaption>
+                </figure>
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/v1_ssm_real_left.png" alt="v1 SSM+Sink Real Left Camera Overlay" loading="lazy" />
+                  <figcaption><strong>v1 SSM+Sink 실물 좌안 (개선 전 한계):</strong> 큐브는 <code>5~16px</code>로 잘 잡지만 빈 책상에서 <code>Fg0 0.68</code> · <code>Fg1 0.32</code> 잡음이 남아 7단계 <code>v3_focus</code> 개선의 동기가 됨.</figcaption>
+                </figure>
+              </div>
+            </div>
           </div>
           <div class="stage-transition">
             <div class="transition-box">
@@ -1156,6 +1492,59 @@
               <li><strong>Stage 1 4대 개선(<code>v3_focus</code>):</strong> <code>drop_q=0 + σ=0.09</code> · <code>K=4</code> + <code>conf</code> 가중 <code>div</code> + 희소성(<code>0.02</code>) · <code>qpos FiLM(~67K)</code> · <code>SODA</code> 2뷰 일관성(<code>0.20</code>) 적용. 빈 책상 <strong>Sink <code>99.54% / 99.58%</code></strong>, OOD <code>Fg2</code> 오차 <strong><code>16.48px (Δ=+0.983)</code></strong>, <strong>ID 18-pt <code>16/18 (88.9%)</code></strong>(역대 최고), OOD <code>R=0.29m 6/6</code>, <code>7.60ms</code> 달성.</li>
             </ul>
             <a class="guide-cta-soft" href="stage1_focus_upgrade_guide.html">Stage 1 (FiLM · SODA · K=4) 인터랙티브 가이드 열기 →</a>
+            <div class="stage-visuals">
+              <div class="stage-diagram">
+                <div class="stage-diagram-title">
+                  <span>Stage 1 <code>v3_focus</code> 4대 집중력 개선 파이프라인</span>
+                  <span class="pill success">Sink 99.54%/99.58% · ID 16/18 (88.9%)</span>
+                </div>
+                <svg viewBox="0 0 760 96" role="img" aria-label="Stage 1 v3_focus 4대 개선 파이프라인">
+                  <rect x="8" y="16" width="166" height="62" rx="8" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.3"/>
+                  <text x="91" y="39" font-size="11" font-weight="700" text-anchor="middle" fill="var(--accent)">① drop_q=0 + σ=0.09</text>
+                  <text x="91" y="56" font-size="9.6" text-anchor="middle" fill="var(--text-muted)">±2.0°~4.7° 노이즈</text>
+                  <text x="91" y="69" font-size="9.4" text-anchor="middle" fill="var(--text-subtle)">집게 추적 낭비 유인 제거</text>
+
+                  <line x1="174" y1="47" x2="196" y2="47" stroke="var(--border-strong)" stroke-width="1.8"/>
+
+                  <rect x="198" y="16" width="174" height="62" rx="8" fill="var(--surface)" stroke="var(--success)" stroke-width="1.3"/>
+                  <text x="285" y="39" font-size="11" font-weight="700" text-anchor="middle" fill="var(--success)">② K=4 가중 div + 희소성</text>
+                  <text x="285" y="56" font-size="9.6" text-anchor="middle" fill="var(--text-muted)">conf_i·conf_j · λ_sp=0.02</text>
+                  <text x="285" y="69" font-size="9.4" text-anchor="middle" fill="var(--text-subtle)">켜진 핀만 반발 · 잉여 핀 OFF</text>
+
+                  <line x1="372" y1="47" x2="394" y2="47" stroke="var(--border-strong)" stroke-width="1.8"/>
+
+                  <rect x="396" y="16" width="168" height="62" rx="8" fill="var(--surface)" stroke="var(--warn)" stroke-width="1.3"/>
+                  <text x="480" y="39" font-size="11" font-weight="700" text-anchor="middle" fill="var(--warn)">③ qpos FiLM (~67K)</text>
+                  <text x="480" y="56" font-size="9.6" text-anchor="middle" fill="var(--text-muted)">자세별 512채널 볼륨 조절</text>
+                  <text x="480" y="69" font-size="9.4" text-anchor="middle" fill="var(--text-subtle)">근접 시 Fg2→Fg0 자동 전환</text>
+
+                  <line x1="564" y1="47" x2="586" y2="47" stroke="var(--border-strong)" stroke-width="1.8"/>
+
+                  <rect x="588" y="16" width="164" height="62" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.3"/>
+                  <text x="670" y="39" font-size="11" font-weight="700" text-anchor="middle" fill="var(--accent)">④ SODA 2뷰 일관성</text>
+                  <text x="670" y="56" font-size="9.6" text-anchor="middle" fill="var(--text-muted)">동일 affine · λ=0.20</text>
+                  <text x="670" y="69" font-size="9.4" text-anchor="middle" fill="var(--text-subtle)">배경 교란 불변 좌표 학습</text>
+                </svg>
+              </div>
+              <div class="stage-media-2">
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/v3_focus_real_overlays_left.png" alt="v3_focus Real Left Camera Overlays" loading="lazy" />
+                  <figcaption><strong>v3_focus 실물 좌안 4장면 (K=4, FiLM+SODA):</strong> 빈 책상 Sink <code>99.54%</code>(집게 흡수) · <code>OBSERVATION_POSE</code> <code>Fg2 p=1.00 err=21~27px</code> · <code>04_pregrasp_closeup</code>에서 <code>Fg0 p=1.00 err=22px</code> + <code>Fg3 p=0.70</code>으로 단계 전환.</figcaption>
+                </figure>
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/v3_focus_real_overlays_right.png" alt="v3_focus Real Right Camera Overlays" loading="lazy" />
+                  <figcaption><strong>v3_focus 실물 우안 4장면:</strong> 우측 끝단 일부만 보이는 큐브도 <code>Fg2 p=1.00 err=10~18px</code>, 나머지 3핀은 <code>0.00~0.01</code> 휴면. 근접 파지 시 <code>Fg0 p=0.99 err=18px</code>로 자동 인수.</figcaption>
+                </figure>
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/v3_focus_ood_overlays_left.png" alt="v3_focus OOD Left Camera Overlays" loading="lazy" />
+                  <figcaption><strong>v3_focus OOD 좌안 (월넛 책상):</strong> 빈 책상 Sink <code>99.58%</code>(4핀 전부 OFF), 큐브 등장 시 <code>Fg2</code> 단독 <code>p=1.00 (err=16~17px)</code>.</figcaption>
+                </figure>
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/v3_focus_ood_overlays_right.png" alt="v3_focus OOD Right Camera Overlays" loading="lazy" />
+                  <figcaption><strong>v3_focus OOD 우안 (월넛 책상):</strong> 전체 평균 <code>Fg2 err=16.48px (Δconf=+0.983)</code> — 기존 <code>clean v2</code>(<code>35.33px, +0.684</code>) 대비 오차 절반 이하.</figcaption>
+                </figure>
+              </div>
+            </div>
           </div>
           <div class="stage-transition">
             <div class="transition-box next-goal">
@@ -1470,58 +1859,6 @@
               </tr>
             </tbody>
           </table>
-        </div>
-      </section>
-
-      <!-- VISUAL EVIDENCE -->
-      <section id="visuals">
-        <div class="section-head">
-          <div>
-            <h3>시각화 근거 자료 (클릭 시 확대)</h3>
-            <p>카메라 50% 오버레이 정렬, 계층화 데이터 분포, 백본 Ablation 차트, 실물 양안 히트맵 비교 및 <code>v3_focus</code> (K=4 + FiLM + SODA) 양안 오버레이</p>
-          </div>
-        </div>
-        <div class="grid-3" style="margin-bottom: 16px;">
-          <figure class="img-card" style="margin:0;">
-            <img src="images/camera_align_side_left.png" alt="Real-to-Sim 50% Overlay Camera Alignment" loading="lazy" />
-            <figcaption><strong>Real-to-Sim 50% 오버레이 정렬:</strong> 좌안 그리퍼 IoU <code>0.436 → 0.774</code>, 측면 큐브 중심 오차 <code>74.6px → 6.4px</code>.</figcaption>
-          </figure>
-          <figure class="img-card" style="margin:0;">
-            <img src="images/dataset_distribution.png" alt="Stratified Dataset Distribution" loading="lazy" />
-            <figcaption><strong>3×3 계층화 데이터 분포 (<code>112</code>개):</strong> 폴백 치팅 0건, 근/중/원거리 및 좌/정/우 각도 균등 분포.</figcaption>
-          </figure>
-          <figure class="img-card" style="margin:0;">
-            <img src="images/backbone_summary_chart.png" alt="Backbone Comparison Summary Chart" loading="lazy" />
-            <figcaption><strong>백본 Ablation 차트:</strong> 시뮬 1위(<code>ResNet-18 FT 98.5%</code>)와 실물 1위(<code>ResNet-18 Frozen 15.7px</code>) 역전 확인.</figcaption>
-          </figure>
-        </div>
-        <div class="grid-2" style="margin-bottom: 16px;">
-          <figure class="img-card" style="margin:0;">
-            <img src="images/heatmap_compare_left.png" alt="Real Heatmap Compare Left Camera" loading="lazy" />
-            <figcaption><strong>실물 좌안 4장면 히트맵 비교:</strong> DINOv2(Stage3/15ep) vs ResNet-18(Frozen/Fine-tuned) 예측 확률 맵과 중심점 오차.</figcaption>
-          </figure>
-          <figure class="img-card" style="margin:0;">
-            <img src="images/heatmap_compare_right.png" alt="Real Heatmap Compare Right Camera" loading="lazy" />
-            <figcaption><strong>실물 우안 4장면 히트맵 비교:</strong> <code>ResNet-18 FT</code>의 근접 가림 프레임 <code>101.6px</code> 이탈과 <code>ResNet-18 Frozen</code>의 <code>5.1px</code> 안정성 대조.</figcaption>
-          </figure>
-        </div>
-        <div class="grid-2">
-          <figure class="img-card" style="margin:0;">
-            <img src="images/v3_focus_real_overlays_left.png" alt="v3_focus Real Left Camera Overlays" loading="lazy" />
-            <figcaption><strong>v3_focus 실물 좌안 4장면 (K=4, FiLM+SODA):</strong> 빈 책상 Sink <code>99.54%</code>(집게 흡수) · <code>OBSERVATION_POSE</code> <code>Fg2 p=1.00 err=21~27px</code> · <code>04_pregrasp_closeup</code>에서 <code>Fg0 p=1.00 err=22px</code> + <code>Fg3 p=0.70</code>으로 단계 전환.</figcaption>
-          </figure>
-          <figure class="img-card" style="margin:0;">
-            <img src="images/v3_focus_real_overlays_right.png" alt="v3_focus Real Right Camera Overlays" loading="lazy" />
-            <figcaption><strong>v3_focus 실물 우안 4장면:</strong> 우측 끝단 일부만 보이는 큐브도 <code>Fg2 p=1.00 err=10~18px</code>, 나머지 3핀은 <code>0.00~0.01</code> 휴면. 근접 파지 시 <code>Fg0 p=0.99 err=18px</code>로 자동 인수.</figcaption>
-          </figure>
-          <figure class="img-card" style="margin:0;">
-            <img src="images/v3_focus_ood_overlays_left.png" alt="v3_focus OOD Left Camera Overlays" loading="lazy" />
-            <figcaption><strong>v3_focus OOD 좌안 (월넛 책상):</strong> 빈 책상 Sink <code>99.58%</code>(4핀 전부 OFF), 큐브 등장 시 <code>Fg2</code> 단독 <code>p=1.00 (err=16~17px)</code>.</figcaption>
-          </figure>
-          <figure class="img-card" style="margin:0;">
-            <img src="images/v3_focus_ood_overlays_right.png" alt="v3_focus OOD Right Camera Overlays" loading="lazy" />
-            <figcaption><strong>v3_focus OOD 우안 (월넛 책상):</strong> 전체 평균 <code>Fg2 err=16.48px (Δconf=+0.983)</code> — 기존 <code>clean v2</code>(<code>35.33px, +0.684</code>) 대비 오차 절반 이하.</figcaption>
-          </figure>
         </div>
       </section>
 
