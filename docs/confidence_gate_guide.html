@@ -1,0 +1,1614 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Confidence Gate &amp; 유령 좌표 차단 — 인터랙티브 설명 가이드</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-alt: #f1f5f9;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-muted: #475569;
+    --text-subtle: #64748b;
+    --accent: #2563eb;
+    --accent-fg: #ffffff;
+    --accent-soft: #eff6ff;
+    --accent-border: #bfdbfe;
+    --success: #16a34a;
+    --success-soft: #dcfce7;
+    --success-text: #166534;
+    --warn: #d97706;
+    --warn-soft: #fef3c7;
+    --warn-text: #92400e;
+    --danger: #dc2626;
+    --danger-soft: #fee2e2;
+    --danger-text: #991b1b;
+    --purple: #9333ea;
+    --purple-soft: #f3e8ff;
+    --purple-text: #6b21a8;
+    --code-bg: #f1f5f9;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --radius: 10px;
+  }
+
+  [data-theme="dark"] {
+    --bg: #0b1120;
+    --surface: #131c31;
+    --surface-alt: #1b2740;
+    --border: #253452;
+    --border-strong: #364b73;
+    --text: #f1f5f9;
+    --text-muted: #cbd5e1;
+    --text-subtle: #94a3b8;
+    --accent: #60a5fa;
+    --accent-fg: #0b1120;
+    --accent-soft: rgba(59, 130, 246, 0.16);
+    --accent-border: rgba(96, 165, 250, 0.42);
+    --success: #22c55e;
+    --success-soft: rgba(34, 197, 94, 0.16);
+    --success-text: #86efac;
+    --warn: #f59e0b;
+    --warn-soft: rgba(245, 158, 11, 0.16);
+    --warn-text: #fcd34d;
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.18);
+    --danger-text: #fca5a5;
+    --purple: #c084fc;
+    --purple-soft: rgba(192, 132, 252, 0.16);
+    --purple-text: #e9d5ff;
+    --code-bg: #0f172a;
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.32);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .cg-root {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 20px 20px 44px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .cg-topnav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-size: 12.5px;
+    box-shadow: var(--shadow-sm);
+  }
+  .cg-topnav a {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .cg-topnav a:hover { text-decoration: underline; }
+  .cg-topnav-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .cg-topnav-links a {
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+  .cg-topnav-links a:hover { color: var(--accent); }
+
+  .cg-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.2px;
+  }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    background: var(--code-bg);
+    padding: 1px 5px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+  }
+
+  .cg-h1 {
+    font-size: 21px;
+    font-weight: 800;
+    margin: 0 0 8px;
+    letter-spacing: -0.02em;
+    line-height: 1.3;
+  }
+  .cg-h2 {
+    font-size: 15.5px;
+    font-weight: 700;
+    margin: 0 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    letter-spacing: -0.01em;
+  }
+  .cg-h3 {
+    font-size: 13px;
+    font-weight: 700;
+    margin: 0 0 5px;
+    color: var(--text);
+  }
+  .cg-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 23px;
+    height: 23px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-size: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .cg-step.amber { background: var(--warn); color: #ffffff; }
+  .cg-step.green { background: var(--success); color: #ffffff; }
+  .cg-step.purple { background: var(--purple); color: #ffffff; }
+  .cg-step.red { background: var(--danger); color: #ffffff; }
+
+  .cg-muted { color: var(--text-subtle); }
+  .cg-small { font-size: 12.2px; line-height: 1.5; }
+
+  .cg-lead {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: 12px;
+    padding: 18px 20px;
+    box-shadow: var(--shadow-sm);
+  }
+  .cg-lead p { margin: 0 0 6px; }
+  .cg-lead p:last-child { margin-bottom: 0; }
+  .cg-tldr { font-size: 14.8px; font-weight: 600; }
+
+  .cg-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    box-shadow: var(--shadow-sm);
+  }
+  .cg-subcard {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+  }
+
+  .cg-callout {
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    font-size: 12.8px;
+    line-height: 1.55;
+  }
+  .cg-callout.warn {
+    background: var(--warn-soft);
+    border-color: var(--warn);
+    border-left: 4px solid var(--warn);
+  }
+  .cg-callout.danger {
+    background: var(--danger-soft);
+    border-color: var(--danger);
+    border-left: 4px solid var(--danger);
+  }
+  .cg-callout.success {
+    background: var(--success-soft);
+    border-color: var(--success);
+    border-left: 4px solid var(--success);
+  }
+
+  .cg-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .cg-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .cg-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .cg-pill-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    box-shadow: var(--shadow-sm);
+  }
+  .cg-pill-tag {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-subtle);
+  }
+  .cg-pill-title {
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+
+  .cg-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin: 10px 0 12px;
+  }
+  .cg-toolbar-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-subtle);
+    margin-right: 2px;
+  }
+  .cg-btn {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 6px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .cg-btn:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+  }
+  .cg-btn.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-color: var(--accent);
+  }
+  .cg-btn.danger.active {
+    background: var(--danger);
+    color: #ffffff;
+    border-color: var(--danger);
+  }
+  .cg-btn.success.active {
+    background: var(--success);
+    color: #ffffff;
+    border-color: var(--success);
+  }
+  .cg-btn-sm {
+    padding: 5px 9px;
+    font-size: 11.6px;
+  }
+
+  .cg-slider-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .cg-slider-card {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .cg-slider-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .cg-slider-card input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+
+  .cg-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11.2px;
+    font-weight: 700;
+    background: var(--surface-alt);
+    color: var(--text);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .cg-badge.good { background: var(--success-soft); color: var(--success-text); border-color: transparent; }
+  .cg-badge.warn { background: var(--warn-soft); color: var(--warn-text); border-color: transparent; }
+  .cg-badge.bad { background: var(--danger-soft); color: var(--danger-text); border-color: transparent; }
+  .cg-badge.accent { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+
+  .cg-canvas-box {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .cg-canvas-cap {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    font-size: 11.8px;
+    font-weight: 600;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .cg-eq-formula {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 13px;
+    font-size: 12.5px;
+    overflow-x: auto;
+    line-height: 1.7;
+  }
+
+  .cg-meter-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .cg-meter {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+  }
+  .cg-meter-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 11.8px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .cg-meter-val {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
+  .cg-bar-track {
+    height: 9px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .cg-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.25s ease, background 0.2s ease;
+  }
+
+  .cg-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+  }
+  table.cg-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.2px;
+    line-height: 1.48;
+    background: var(--surface);
+  }
+  table.cg-table th, table.cg-table td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  table.cg-table tr:last-child td { border-bottom: none; }
+  table.cg-table th {
+    font-weight: 700;
+    color: var(--text-subtle);
+    background: var(--surface-alt);
+    white-space: nowrap;
+  }
+  table.cg-table td.num, table.cg-table th.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  table.cg-table tr.highlight {
+    background: var(--accent-soft);
+  }
+  .good-txt { color: var(--success-text); font-weight: 700; }
+  .bad-txt { color: var(--danger-text); font-weight: 700; }
+  .warn-txt { color: var(--warn-text); font-weight: 700; }
+
+  .cg-svg-wrap {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    overflow-x: auto;
+  }
+  .cg-svg-wrap svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .cg-img-card {
+    margin: 0;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .cg-img-card img {
+    display: block;
+    width: 100%;
+    height: auto;
+    cursor: zoom-in;
+  }
+  .cg-img-card figcaption {
+    padding: 9px 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.48;
+  }
+
+  details.cg-details {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+  }
+  details.cg-details summary {
+    padding: 14px 18px;
+    font-weight: 700;
+    font-size: 14.5px;
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  details.cg-details summary::-webkit-details-marker { display: none; }
+  details.cg-details summary::after {
+    content: "펼치기 ▾";
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-subtle);
+  }
+  details.cg-details[open] summary::after { content: "접기 ▴"; }
+  .cg-details-body {
+    padding: 14px 18px 18px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  pre.cg-code {
+    margin: 0;
+    background: var(--code-bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 11px 13px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.8px;
+    line-height: 1.5;
+    overflow-x: auto;
+  }
+
+  .cg-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-subtle);
+    padding: 6px 2px 0;
+  }
+
+  .lightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.88);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 999;
+    cursor: zoom-out;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img {
+    max-width: 96vw;
+    max-height: 92vh;
+    border-radius: 8px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  }
+
+  @media (max-width: 760px) {
+    .cg-grid-4, .cg-meter-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cg-grid-3, .cg-slider-grid, .cg-grid-2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="cg-root">
+
+  <!-- Top Navigation -->
+  <nav class="cg-topnav" aria-label="문서 탐색">
+    <a href="index.html">← DualCam SO-101 전체 프로젝트 아카이브</a>
+    <div class="cg-topnav-links">
+      <a href="index.html#roadmap">8단계 진화 로드맵</a>
+      <a href="index.html#phase-5-g">Phase 5-G 보고서</a>
+      <a href="spatial_softmax_k4_guide.html">SSM &amp; K=4 기본 가이드</a>
+      <a href="stage1_focus_upgrade_guide.html">Stage 1 가이드</a>
+      <button type="button" class="cg-btn cg-btn-sm" id="themeToggle">다크 모드</button>
+    </div>
+  </nav>
+
+  <!-- Hero Lead -->
+  <section class="cg-lead">
+    <div class="cg-h1">Confidence Gate &amp; 유령 좌표(Ghost Coordinates) 차단 — 인터랙티브 설명 가이드</div>
+    <p class="cg-tldr">
+      신뢰도(<code>conf</code>)가 사실상 <code>0</code>으로 꺼진 핀도 Spatial Softmax의 공간 정규화 때문에 <strong>엉뚱한 배경 좌표 <code>(u, v, spread)</code>를 계속 뱉어내는 버그</strong>가 있습니다.
+      <code>Confidence Gate [0.05, 0.20]</code>는 이 꺼진 핀의 4차원 출력을 정확히 <code>[0, 0, 0, 0]</code>으로 차단하되, <strong>Stage A 표현 학습 밖으로 분리</strong>해 <code>Background Sink</code>(<code>99.5%</code>)를 그대로 지켜 내는 안전장치입니다.
+    </p>
+    <p class="cg-small cg-muted">
+      아래 3개의 인터랙티브 실험기에서 직접 버튼을 누르고 슬라이더를 움직이며 ① 왜 유령 좌표가 생기는지, ② <code>[0.05, 0.20]</code> 선형 램프가 어떻게 동작하는지, ③ 왜 Stage A 안에 넣으면 실패(<code>v3_gated</code>)하는지 바로 확인할 수 있습니다. (실험기의 모식도 좌표는 원리 설명용 <strong>(예시)</strong>이며, 표·배지 수치는 실제 로그 측정값입니다.)
+    </p>
+  </section>
+
+  <!-- 4 Summary Pills -->
+  <div class="cg-grid-4">
+    <div class="cg-pill-card">
+      <div class="cg-pill-tag">문제 ① · 유령 좌표 누수</div>
+      <div class="cg-pill-title">꺼진 핀 <code>73~95%</code></div>
+      <div class="cg-small cg-muted"><code>v3_focus</code> 실물 상자 위 정지 <code>0/7</code> · <code>maxJ2</code> 왜곡</div>
+    </div>
+    <div class="cg-pill-card">
+      <div class="cg-pill-tag">해법 ② · 선형 램프 게이트</div>
+      <div class="cg-pill-title"><code>[0.05, 0.20]</code> → 0</div>
+      <div class="cg-small cg-muted"><code>conf ≤ 0.05</code>일 때 4차원 <code>[0, 0, 0, 0]</code> 강제</div>
+    </div>
+    <div class="cg-pill-card">
+      <div class="cg-pill-tag">설계 ③ · Stage A 분리</div>
+      <div class="cg-pill-title">Sink 붕괴 방지</div>
+      <div class="cg-small cg-muted">내부 게이트(<code>v3_gated</code>)는 <code>99.5% → 58.2%</code> 붕괴</div>
+    </div>
+    <div class="cg-pill-card">
+      <div class="cg-pill-tag">검증 ④ · 전 구간 불변식</div>
+      <div class="cg-pill-title">왜곡 <code>0.0000°</code></div>
+      <div class="cg-small cg-muted"><code>diff 3e-8</code> · OOD <code>17/18</code> · 실물 투하 <code>21/21</code></div>
+    </div>
+  </div>
+
+  <!-- SECTION 1: Ghost Coordinates Interactive Lab -->
+  <section class="cg-panel">
+    <div class="cg-h2"><span class="cg-step red">1</span> 유령 좌표(Ghost Coordinates)는 왜 생기나?</div>
+    <p class="cg-small" style="margin: 0 0 10px;">
+      <code>SpatialSoftmaxBottleneck.forward</code>(<code>spatial_softmax_act.py:443-459</code>)는 <strong>채널 방향 Softmax</strong>와 <strong>공간 방향 Softmax</strong>를 서로 다르게 계산합니다.
+      그래서 <code>Sink</code>가 배경을 이겨 <code>conf ≈ 0.002</code>가 되더라도, 공간 가중치 <code>attn</code>의 합은 <code>15×20 = 300</code>칸 전체에서 <strong>언제나 <code>1.0</code></strong>이 됩니다.
+    </p>
+
+    <div class="cg-eq-formula cg-mono" style="margin-bottom: 12px;">
+      conf = max<sub>x,y</sub>( softmax<sub>channel</sub>(logits) ) &nbsp;&nbsp;<span class="cg-muted">// Sink가 이기면 conf ≈ 0.002 (꺼진 상태)</span><br />
+      attn = softmax<sub>300칸</sub>( β · fg_log_own ) &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="cg-muted">// 무조건 Σ attn = 1.0 → 가장 덜 진 배경 칸으로 쏠림!</span><br />
+      (u, v) = Σ attn · (gx, gy) &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="cg-muted">// 게이트 없으면 0이 아닌 랜덤 유령 좌표가 그대로 출력됨</span>
+    </div>
+
+    <div class="cg-toolbar">
+      <span class="cg-toolbar-label">장면:</span>
+      <button type="button" class="cg-btn active" data-gh-scene="box">상자 위 (빈 배경 · dead 75%)</button>
+      <button type="button" class="cg-btn" data-gh-scene="scan">탐색 스캔 t_open (dead 73%)</button>
+      <button type="button" class="cg-btn" data-gh-scene="cube">큐브 포착 (Fg2 ON)</button>
+      <span class="cg-toolbar-label" style="margin-left: 8px;">게이트:</span>
+      <button type="button" class="cg-btn danger active" data-gh-mode="off">OFF (v3_focus 원본)</button>
+      <button type="button" class="cg-btn success" data-gh-mode="on">ON (v3_focus_gated)</button>
+      <button type="button" class="cg-btn cg-btn-sm" id="btnGhostReseed" style="margin-left: auto;">배경 노이즈 다시 뽑기</button>
+    </div>
+
+    <div class="cg-canvas-box">
+      <div class="cg-canvas-cap">
+        <span>카메라 특징 격자(<code>15×20</code>) 위 4개 전경 핀 출력 모식도 (빨간 점선 원 = 꺼진 핀의 유령 좌표)</span>
+        <span id="ghBadge" class="cg-badge bad">유령 좌표 누수 중</span>
+      </div>
+      <canvas id="cvGhost" width="880" height="290"></canvas>
+    </div>
+
+    <div class="cg-table-wrap" style="margin-top: 12px;">
+      <table class="cg-table">
+        <thead>
+          <tr>
+            <th>핀</th>
+            <th>상태</th>
+            <th class="num">raw conf</th>
+            <th class="num">gate</th>
+            <th class="num">출력 conf</th>
+            <th class="num">출력 u</th>
+            <th class="num">출력 v</th>
+            <th class="num">출력 spread</th>
+          </tr>
+        </thead>
+        <tbody id="ghTableBody"></tbody>
+      </table>
+    </div>
+
+    <div id="ghOutcome" class="cg-callout danger" style="margin-top: 12px;"></div>
+  </section>
+
+  <!-- SECTION 2: Linear Ramp Gate Interactive Lab -->
+  <section class="cg-panel">
+    <div class="cg-h2"><span class="cg-step">2</span> 선형 램프 게이트 수식과 3개 동작 구간 (<code>[0.05, 0.20]</code>)</div>
+    <p class="cg-small" style="margin: 0 0 10px;">
+      단순 하드 컷(<code>conf &lt; 0.05 → 0</code>, 이상은 그대로 통과)을 쓰면 경계(<code>0.049 ↔ 0.051</code>)에서 좌표가 <code>0</code>과 실제 값 사이를 툭툭 튀며 흔들립니다(chattering).
+      그래서 <strong><code>[lo, hi] = [0.05, 0.20]</code> 선형 램프</strong>를 사용해 4차원 출력 전체를 부드럽게 키거나 완전히 끕니다.
+    </p>
+
+    <div class="cg-eq-formula cg-mono" style="margin-bottom: 12px;">
+      gate = clamp( (conf - lo) / (max(hi, lo + 1e-4) - lo), &nbsp;0.0, &nbsp;1.0 )<br />
+      [conf_out, u_out, v_out, spread_out] = gate · [conf, u, v, spread]<br />
+      <span class="cg-muted">// div_loss와 sparsity_loss는 raw (conf, u, v) 유지 · apply_reg 노이즈도 uv + noise * gate_4d로 마스킹</span>
+    </div>
+
+    <div class="cg-toolbar">
+      <span class="cg-toolbar-label">프리셋:</span>
+      <button type="button" class="cg-btn cg-btn-sm" data-ramp-preset="dead">빈 책상 Fg0 (0.004)</button>
+      <button type="button" class="cg-btn cg-btn-sm" data-ramp-preset="mid">경계 램프 (0.120)</button>
+      <button type="button" class="cg-btn cg-btn-sm" data-ramp-preset="on">큐브 포착 Fg2 (0.980)</button>
+      <button type="button" class="cg-btn cg-btn-sm" data-ramp-preset="step">하드 스텝 비교 (lo=0.05, hi=0.05)</button>
+      <button type="button" class="cg-btn cg-btn-sm" data-ramp-preset="default">기본값 복원 ([0.05, 0.20])</button>
+    </div>
+
+    <div class="cg-slider-grid">
+      <div class="cg-slider-card">
+        <div class="cg-slider-head"><span>입력 <code>raw_conf</code></span><span class="cg-mono" id="slConfVal">0.030</span></div>
+        <input type="range" id="slConf" min="0" max="1" step="0.001" value="0.030" />
+      </div>
+      <div class="cg-slider-card">
+        <div class="cg-slider-head"><span>하한 <code>lo</code> (완전 차단)</span><span class="cg-mono" id="slLoVal">0.050</span></div>
+        <input type="range" id="slLo" min="0" max="0.25" step="0.01" value="0.05" />
+      </div>
+      <div class="cg-slider-card">
+        <div class="cg-slider-head"><span>상한 <code>hi</code> (100% 통과)</span><span class="cg-mono" id="slHiVal">0.200</span></div>
+        <input type="range" id="slHi" min="0.05" max="0.50" step="0.01" value="0.20" />
+      </div>
+    </div>
+
+    <div class="cg-canvas-box">
+      <div class="cg-canvas-cap">
+        <span>전달 함수 그래프: <code>gate(conf)</code> (파랑) 및 <code>conf_out = conf · gate</code> (초록)</span>
+        <span id="rampBadge" class="cg-badge bad">OFF · Exact-Zero</span>
+      </div>
+      <canvas id="cvRamp" width="880" height="270"></canvas>
+    </div>
+
+    <div class="cg-grid-2" style="margin-top: 12px;">
+      <div class="cg-subcard">
+        <div class="cg-h3">예시 벡터 변환 계산기 (고정 raw 좌표)</div>
+        <div class="cg-small cg-mono" id="rampCalc"></div>
+      </div>
+      <div class="cg-subcard">
+        <div class="cg-h3">왜 <code>conf_out</code>에도 <code>gate</code>를 곱하나?</div>
+        <div class="cg-small cg-muted">
+          <code>conf ≤ lo</code>일 때 <code>conf_out = 0.0</code>이 되도록 보장해야 <code>SSMACTEpisodicDataset</code>이 <code>active_mask = (v_hist[..., 0] &gt; 0.0)</code>만으로 꺼진 핀을 완벽히 식별할 수 있고, 경계(<code>0.05~0.20</code>)에서도 <code>conf_out</code>과 <code>(u_out, v_out, spread_out)</code>이 일관되게 스케일됩니다.
+        </div>
+      </div>
+    </div>
+
+    <div class="cg-grid-3" style="margin-top: 12px;">
+      <div class="cg-subcard">
+        <div class="cg-h3">구간 1: <code>conf ≤ 0.05</code> (Dead Zone)</div>
+        <div class="cg-small cg-muted"><code>gate = 0.0</code>. 4개 값 전부 정확히 <code>[0, 0, 0, 0]</code>. 유령 좌표와 증강 노이즈가 모두 차단됩니다.</div>
+      </div>
+      <div class="cg-subcard">
+        <div class="cg-h3">구간 2: <code>0.05 &lt; conf &lt; 0.20</code> (Ramp)</div>
+        <div class="cg-small cg-muted"><code>gate ∈ (0, 1)</code> 선형 증가. 흐릿하거나 가려진 큐브가 들어올 때 값 점프를 줄여 줍니다.</div>
+      </div>
+      <div class="cg-subcard">
+        <div class="cg-h3">구간 3: <code>conf ≥ 0.20</code> (Pass-Through)</div>
+        <div class="cg-small cg-muted"><code>gate = 1.0</code>. 큐브가 확실히 보이면 원본 <code>[conf, u, v, spread]</code>를 손실 없이 그대로 통과시킵니다.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 3: Why Decoupled from Stage A (v3_gated vs v3_focus_gated) -->
+  <section class="cg-panel">
+    <div class="cg-h2"><span class="cg-step amber">3</span> 왜 Stage A 안에 넣으면 실패(<code>v3_gated</code>)하고, 분리해야 성공하나?</div>
+    <p class="cg-small" style="margin: 0 0 10px;">
+      가장 중요한 설계 교훈입니다. 게이트가 미분 가능한 선형 램프이기 때문에, <strong>Stage A 학습 내부</strong>에 넣으면 역전파(gradient)가 의도치 않은 지름길을 만듭니다. 아래 버튼으로 두 구조를 비교해 보세요.
+    </p>
+
+    <div class="cg-toolbar">
+      <span class="cg-toolbar-label">게이트 배치 위치:</span>
+      <button type="button" class="cg-btn danger active" data-ab-mode="inside">실패 사례: v3_gated (Stage A 내부 게이트)</button>
+      <button type="button" class="cg-btn success" data-ab-mode="decoupled">최종 해법: v3_focus_gated (Stage A 분리 게이트)</button>
+    </div>
+
+    <div class="cg-svg-wrap">
+      <svg id="svgGradient" viewBox="0 0 860 198" role="img" aria-label="Stage A 내부 게이트와 분리 게이트의 기울기 흐름 비교"></svg>
+    </div>
+
+    <div class="cg-meter-grid-4">
+      <div class="cg-meter">
+        <div class="cg-meter-head"><span>실물 빈 책상 Sink</span><span class="cg-meter-val" id="abVal0">58.22%</span></div>
+        <div class="cg-bar-track"><div class="cg-bar-fill" id="abBar0" style="width:58.22%; background:var(--danger);"></div></div>
+      </div>
+      <div class="cg-meter">
+        <div class="cg-meter-head"><span>OOD 빈 책상 Sink</span><span class="cg-meter-val" id="abVal1">65.31%</span></div>
+        <div class="cg-bar-track"><div class="cg-bar-fill" id="abBar1" style="width:65.31%; background:var(--danger);"></div></div>
+      </div>
+      <div class="cg-meter">
+        <div class="cg-meter-head"><span>4핀 전체 OFF 비율</span><span class="cg-meter-val" id="abVal2">0.0%</span></div>
+        <div class="cg-bar-track"><div class="cg-bar-fill" id="abBar2" style="width:0%; background:var(--danger);"></div></div>
+      </div>
+      <div class="cg-meter">
+        <div class="cg-meter-head"><span>상자 프로브 maxG6</span><span class="cg-meter-val" id="abVal3">+15.8° (정지)</span></div>
+        <div class="cg-bar-track"><div class="cg-bar-fill" id="abBar3" style="width:22.6%; background:var(--danger);"></div></div>
+      </div>
+    </div>
+
+    <div id="abExplain" class="cg-callout danger" style="margin-top: 12px;"></div>
+  </section>
+
+  <!-- SECTION 4: End-to-End Exact-Zero Invariant -->
+  <section class="cg-panel">
+    <div class="cg-h2"><span class="cg-step green">4</span> 파이프라인 전 구간 Exact-Zero 불변식 (4개 체크포인트)</div>
+    <p class="cg-small" style="margin: 0 0 10px;">
+      게이트를 한 곳에만 걸면 캐시 증강이나 실물 추론에서 꺼진 핀이 다시 살아날 수 있습니다. 학습부터 실물 배포까지 4곳 모두 동일한 <code>[0.05, 0.20]</code> 규칙을 유지합니다.
+    </p>
+
+    <div class="cg-svg-wrap" style="margin-bottom: 12px;">
+      <svg viewBox="0 0 860 112" role="img" aria-label="4단계 파이프라인 Exact-Zero 불변식">
+        <rect x="8" y="18" width="194" height="74" rx="9" fill="var(--surface)" stroke="var(--success)" stroke-width="1.5"/>
+        <text x="105" y="40" font-size="11.5" font-weight="700" text-anchor="middle" fill="var(--success)">1. Stage A (비게이트)</text>
+        <text x="105" y="57" font-size="10" text-anchor="middle" fill="var(--text-muted)">conf_gate = [0.0, 0.0]</text>
+        <text x="105" y="72" font-size="9.6" text-anchor="middle" fill="var(--text-subtle)">Sink 99.54%/99.58% 보존</text>
+        <text x="105" y="85" font-size="9.2" text-anchor="middle" fill="var(--text-subtle)">메타데이터 [0.05, 0.20] 저장</text>
+
+        <line x1="202" y1="55" x2="226" y2="55" stroke="var(--border-strong)" stroke-width="2"/>
+
+        <rect x="226" y="18" width="194" height="74" rx="9" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.5"/>
+        <text x="323" y="40" font-size="11.5" font-weight="700" text-anchor="middle" fill="var(--warn)">2. Extract 캐시 생성</text>
+        <text x="323" y="57" font-size="10" text-anchor="middle" fill="var(--text-muted)">gate [0.05, 0.20] 적용</text>
+        <text x="323" y="72" font-size="9.6" text-anchor="middle" fill="var(--text-subtle)">all-4-OFF 35.1% (31,874/90,721)</text>
+        <text x="323" y="85" font-size="9.2" text-anchor="middle" fill="var(--text-subtle)">실시간 대비 diff 3e-8 · 누수 0</text>
+
+        <line x1="420" y1="55" x2="444" y2="55" stroke="var(--border-strong)" stroke-width="2"/>
+
+        <rect x="444" y="18" width="194" height="74" rx="9" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="541" y="40" font-size="11.5" font-weight="700" text-anchor="middle" fill="var(--accent)">3. Stage B 증강 재마스킹</text>
+        <text x="541" y="57" font-size="10" text-anchor="middle" fill="var(--text-muted)">active_mask &amp; (conf ≥ lo)</text>
+        <text x="541" y="72" font-size="9.6" text-anchor="middle" fill="var(--text-subtle)">노이즈 후에도 꺼진 핀=0</text>
+        <text x="541" y="85" font-size="9.2" text-anchor="middle" fill="var(--text-subtle)">Best Val L1 = 0.0833</text>
+
+        <line x1="638" y1="55" x2="662" y2="55" stroke="var(--border-strong)" stroke-width="2"/>
+
+        <rect x="662" y="18" width="190" height="74" rx="9" fill="var(--purple-soft)" stroke="var(--purple)" stroke-width="1.5"/>
+        <text x="757" y="40" font-size="11.5" font-weight="700" text-anchor="middle" fill="var(--purple)">4. Sim 평가 · 실물 배포</text>
+        <text x="757" y="57" font-size="10" text-anchor="middle" fill="var(--text-muted)">체크포인트에서 gate 자동 로드</text>
+        <text x="757" y="72" font-size="9.6" text-anchor="middle" fill="var(--text-subtle)">--vis-gate 해제 시 앙상블 리셋</text>
+        <text x="757" y="85" font-size="9.2" text-anchor="middle" fill="var(--text-subtle)">투하 21/21 · 14연속 완주</text>
+      </svg>
+    </div>
+
+    <div class="cg-grid-2">
+      <div class="cg-subcard">
+        <div class="cg-h3">1) Stage A · <code>train_spatial_softmax.py</code></div>
+        <div class="cg-small cg-muted">학습 중에는 <code>conf_gate_min=0.0, conf_gate_max=0.0</code>을 유지해 <code>v3_focus</code>의 높은 배경 흡수율을 보존합니다. 저장할 때만 후처리 기준값(<code>[0.05, 0.20]</code>)을 <code>ssm_bottleneck_best.pth</code> 메타데이터에 기록합니다.</div>
+      </div>
+      <div class="cg-subcard">
+        <div class="cg-h3">2) Extract · <code>spatial_softmax_act.py</code></div>
+        <div class="cg-small cg-muted">캐시(<code>ssm_states_cache.pkl</code>) 추출 시 선형 램프를 통과시켜 <code>vis_clean</code>과 <code>vis_aug</code> 모두에 Exact-Zero를 적용합니다. <code>episode_0000.hdf5[:32]</code> 실시간 모듈 대조 결과 <code>max_abs_diff = 0.00000003</code>, <code>leak_violations = 0</code>.</div>
+      </div>
+      <div class="cg-subcard">
+        <div class="cg-h3">3) Stage B 증강 · <code>SSMACTEpisodicDataset</code></div>
+        <div class="cg-small cg-muted">학습 중 <code>conf_scale</code>, <code>conf_noise</code>, <code>uv_noise</code>를 넣으면 꺼진 핀의 <code>(u, v)</code>에 다시 노이즈가 붙을 수 있습니다. 그래서 증강 전 <code>active_mask = (v_hist[..., 0] &gt; 0.0)</code>를 저장했다가 증강 직후 <code>keep_mask = active_mask &amp; (conf ≥ lo)</code>로 4차원 전체를 다시 <code>0</code>으로 덮습니다.</div>
+      </div>
+      <div class="cg-subcard">
+        <div class="cg-h3">4) Sim · 실물 배포 &amp; <code>--vis-gate</code> 리셋</div>
+        <div class="cg-small cg-muted"><code>04_eval_sim.py</code>와 <code>deploy_real_robot.py</code>는 체크포인트에서 <code>conf_gate_min/max</code>를 읽어 동일 게이트를 생성합니다. 실물에서 <code>--vis-gate</code> 해제(<code>vis_hit_streak ≥ 3</code>) 순간에는 <code>temporal_ensembler.reset()</code>을 호출해 직전 스캔 청크의 우측 끌림 잔류를 제거합니다.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 5: Verified Results & Real/OOD Overlay Evidence -->
+  <section class="cg-panel">
+    <div class="cg-h2"><span class="cg-step purple">5</span> 실제 검증 수치 &amp; 실물 · OOD 오버레이 증거</div>
+
+    <div class="cg-table-wrap" style="margin-bottom: 14px;">
+      <table class="cg-table">
+        <thead>
+          <tr>
+            <th>항목</th>
+            <th><code>v3_focus</code> (게이트 없음)</th>
+            <th><code>v3_gated</code> (Ablation · 내부 게이트)</th>
+            <th><code>v3_focus_gated</code> (분리 게이트)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>빈 책상 Sink (실물 / OOD)</td>
+            <td class="good-txt">99.54% / 99.58%</td>
+            <td class="bad-txt">58.22% / 65.31%</td>
+            <td class="good-txt">99.54% / 99.58%</td>
+          </tr>
+          <tr>
+            <td><code>t_open</code> 유령 좌표 왜곡</td>
+            <td class="bad-txt">J1 3.6°(max 11.7°) / J2 9.1°(max 26.3°)</td>
+            <td>0.0000° (단, Sink 붕괴로 핀 상시 ON)</td>
+            <td class="good-txt">0.0000° / 0.0000°</td>
+          </tr>
+          <tr>
+            <td>오프라인 상자 투하 프로브</td>
+            <td class="bad-txt">정지 (-3.7° / +17.2°)</td>
+            <td class="bad-txt">정지 (-3.4° / +15.8°)</td>
+            <td class="good-txt">5 / 5 PASS (+10.6°~+11.0° / +70.1°~+70.2°)</td>
+          </tr>
+          <tr>
+            <td>Stage B Best Val L1</td>
+            <td>0.0842</td>
+            <td>0.0863</td>
+            <td class="good-txt">0.0833</td>
+          </tr>
+          <tr>
+            <td>ID 18-pt (G / P)</td>
+            <td class="good-txt">16/18 (88.9%) / 16/18 (88.9%)</td>
+            <td>생략 (프로브 정지)</td>
+            <td>16/18 (88.9%) / 15/18 (83.3%)</td>
+          </tr>
+          <tr class="highlight">
+            <td>OOD 18-pt (G / P · R=0.35m)</td>
+            <td>13/18 / 11/18 · <code>R=0.35: 2/6G·1/6P</code></td>
+            <td>생략</td>
+            <td class="good-txt">17/18 (94.4%) / 15/18 (83.3%) · <code>6/6G·5/6P</code></td>
+          </tr>
+          <tr>
+            <td>Far38 6-pt (G / P)</td>
+            <td>2/6 / 1/6</td>
+            <td>생략</td>
+            <td class="good-txt">3/6 (50.0%) / 2/6 (33.3%)</td>
+          </tr>
+          <tr class="highlight">
+            <td>실물 SO-101 상자 투하 (파지 유지 건)</td>
+            <td class="bad-txt">0 / 7 (0.0%) (8 ep 로그)</td>
+            <td>미배포</td>
+            <td class="good-txt">21 / 21 (100.0%) · Ep15~28 14/14 연속</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="cg-grid-2">
+      <figure class="cg-img-card">
+        <img src="images/v3_focus_gated_real_overlays_left.png" alt="v3_focus_gated Real Left Camera Overlays" loading="lazy" />
+        <figcaption><strong>실물 좌안 4장면:</strong> 꺼진 핀(<code>Fg0/1/3</code> 등)은 십자선 없이 <code>OFF (raw=0.00)</code>로 차단되고 빈 책상(<code>01_obs_empty</code>) <code>Fg2</code>도 <code>p=0.00 (empty)</code>·Sink <code>99.54%</code> 유지. <code>02/03</code>은 <code>Fg2 p=1.00 err=21~27px</code>, <code>04_pregrasp_closeup</code>은 <code>Fg0 p=1.00 err=22px</code>로 전환.</figcaption>
+      </figure>
+      <figure class="cg-img-card">
+        <img src="images/v3_focus_gated_ood_overlays_left.png" alt="v3_focus_gated OOD Left Camera Overlays" loading="lazy" />
+        <figcaption><strong>OOD 좌안 (월넛 책상):</strong> 빈 책상에서 4핀 전부 <code>OFF (raw=0.00~0.02)</code>·Sink <code>99.58%</code>. 큐브 등장 시 <code>Fg2</code> 단독 <code>p=1.00 (err=16~17px, Δconf=+1.000)</code>.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- Collapsible Code Reference -->
+  <details class="cg-details">
+    <summary>실제 구현 코드 발췌 (spatial_softmax_act.py · train_spatial_softmax.py · deploy_real_robot.py)</summary>
+    <div class="cg-details-body">
+      <div>
+        <div class="cg-h3">1) <code>spatial_softmax_act.py:480-508</code> — 선형 램프 게이트 및 증강 노이즈 마스킹</div>
+        <pre class="cg-code">if self.conf_gate_min &gt; 0.0 or self.conf_gate_max &gt; 0.0:
+    lo = self.conf_gate_min
+    hi = max(self.conf_gate_max, lo + 1e-4)
+    gate = ((conf - lo) / (hi - lo)).clamp(0.0, 1.0)
+    conf_out = conf * gate
+    u_out = u * gate
+    v_out = v * gate
+    spread_out = spread * gate
+else:
+    gate = torch.ones_like(conf)
+    conf_out, u_out, v_out, spread_out = conf, u, v, spread
+
+per_cam = torch.stack([conf_out, u_out, v_out, spread_out], dim=-1).view(b, nc, self.num_keypoints, 4)
+
+if apply_reg and self.training:
+    uv = per_cam[..., 1:3]
+    noise = torch.randn_like(uv) * 0.03
+    outlier = torch.rand((b, nc, self.num_keypoints, 1), device=uv.device) &lt; 0.05
+    noise = torch.where(outlier, torch.randn_like(uv) * 0.15, noise)
+    gate_4d = gate.view(b, nc, self.num_keypoints, 1)
+    per_cam_reg = per_cam.clone()
+    per_cam_reg[..., 1:3] = (uv + noise * gate_4d).clamp(-1.0, 1.0)</pre>
+      </div>
+      <div>
+        <div class="cg-h3">2) <code>train_spatial_softmax.py:377-395</code> — Stage B 데이터셋 Exact-Zero 재마스킹</div>
+        <pre class="cg-code">use_gate = (self.conf_gate_min &gt; 0.0) or (self.conf_gate_max &gt; 0.0)
+active_mask = (v_hist[..., 0] &gt; 0.0) if use_gate else None
+
+conf_scale = np.random.uniform(0.80, 1.20, size=(1, 2, self.num_keypoints)).astype(np.float32)
+conf_noise = np.random.normal(0.0, 0.03, size=v_hist[..., 0].shape).astype(np.float32)
+v_hist[..., 0] = np.clip(v_hist[..., 0] * conf_scale + conf_noise, 0.0, 1.0)
+# ... uv_noise, sp_scale 적용 ...
+if use_gate:
+    keep_mask = active_mask &amp; (v_hist[..., 0] &gt;= self.conf_gate_min)
+    v_hist = np.where(keep_mask[..., None], v_hist, 0.0).astype(np.float32)</pre>
+      </div>
+      <div>
+        <div class="cg-h3">3) <code>deploy_real_robot.py:1687-1696</code> — 실물 <code>--vis-gate</code> 해제 시 앙상블 리셋</div>
+        <pre class="cg-code">if in_search_phase and p_vis is not None:
+    if p_vis &gt;= self.vis_gate_thr:
+        if do_infer:
+            vis_hit_streak += 1
+            if vis_hit_streak &gt;= 3:
+                in_search_phase = False
+                if self.temporal_agg and last_action_chunk is not None:
+                    self.temporal_ensembler.reset()
+                    target_action = self.temporal_ensembler.update(t, last_action_chunk)</pre>
+      </div>
+    </div>
+  </details>
+
+  <footer class="cg-footer">
+    <span>DualCam SO-101 Deep Dive Guide · <code>Confidence Gate</code> &amp; <code>Ghost Coordinates</code></span>
+    <span>관련 리포트: <a href="index.html#phase-5-g" style="color:var(--accent);">Phase 5-G 아카이브</a> · Last updated: 2026-12-28</span>
+  </footer>
+</div>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-label="Image preview">
+  <img id="lightboxImg" src="" alt="Expanded overlay preview" />
+</div>
+
+<script>
+(function() {
+  // 0. Theme toggle synced with docs/index.html
+  const themeBtn = document.getElementById("themeToggle");
+  if (localStorage.getItem("so101-theme") === "dark") {
+    document.documentElement.setAttribute("data-theme", "dark");
+    themeBtn.textContent = "라이트 모드";
+  }
+
+  function palette() {
+    const cs = getComputedStyle(document.documentElement);
+    const dark = document.documentElement.getAttribute("data-theme") === "dark";
+    return {
+      dark,
+      bg: cs.getPropertyValue("--bg").trim() || "#f8fafc",
+      surface: cs.getPropertyValue("--surface").trim() || "#ffffff",
+      alt: cs.getPropertyValue("--surface-alt").trim() || "#f1f5f9",
+      border: cs.getPropertyValue("--border").trim() || "#e2e8f0",
+      borderStrong: cs.getPropertyValue("--border-strong").trim() || "#cbd5e1",
+      text: cs.getPropertyValue("--text").trim() || "#0f172a",
+      muted: cs.getPropertyValue("--text-muted").trim() || "#475569",
+      subtle: cs.getPropertyValue("--text-subtle").trim() || "#64748b",
+      accent: cs.getPropertyValue("--accent").trim() || "#2563eb",
+      accentSoft: cs.getPropertyValue("--accent-soft").trim() || "#eff6ff",
+      success: cs.getPropertyValue("--success").trim() || "#16a34a",
+      successSoft: cs.getPropertyValue("--success-soft").trim() || "#dcfce7",
+      successText: cs.getPropertyValue("--success-text").trim() || "#166534",
+      warn: cs.getPropertyValue("--warn").trim() || "#d97706",
+      warnSoft: cs.getPropertyValue("--warn-soft").trim() || "#fef3c7",
+      warnText: cs.getPropertyValue("--warn-text").trim() || "#92400e",
+      danger: cs.getPropertyValue("--danger").trim() || "#dc2626",
+      dangerSoft: cs.getPropertyValue("--danger-soft").trim() || "#fee2e2",
+      dangerText: cs.getPropertyValue("--danger-text").trim() || "#991b1b",
+      purple: cs.getPropertyValue("--purple").trim() || "#9333ea"
+    };
+  }
+
+  function seededRand(seed) {
+    let s = seed >>> 0;
+    return function() {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  function gateFn(conf, lo, hi) {
+    const denom = Math.max(hi, lo + 1e-4) - lo;
+    return Math.max(0, Math.min(1, (conf - lo) / denom));
+  }
+
+  // 1. Lab 1: Ghost Coordinates
+  const ghState = { scene: "box", mode: "off", seed: 42 };
+  const ghScenes = {
+    box: {
+      label: "상자 위 (빈 배경 · dead 75%)",
+      hasCube: false,
+      confs: [0.004, 0.002, 0.011, 0.006],
+      noteOff: "<strong>실제 관측(v3_focus 원본, 2026-12-23):</strong> 상자 위 정지 시점 꺼진 핀 비율 <code>75.0%</code>. 유령 좌표가 그대로 정책에 유입돼 <code>01_obs_empty</code> 리플레이에서 <code>maxJ2 -3.7° / maxG6 +17.2°</code>로 내려오다 멈췄습니다(실물 <code>0/7</code> 투하 실패).",
+      noteOn: "<strong>실제 관측(v3_focus_gated):</strong> 꺼진 핀 4개가 모두 <code>[0, 0, 0, 0]</code>으로 차단됩니다. 동일 <code>v3_focus</code> 가중치에서도 마스킹만으로 <code>maxJ2 +11.0° / maxG6 +70.1°</code> 즉시 정상 투하됐고, 재학습 후 오프라인 프로브 <strong><code>5/5 PASS</code></strong> · 실물 <strong><code>21/21</code></strong> 투하를 달성했습니다."
+    },
+    scan: {
+      label: "탐색 스캔 t_open (dead 73%)",
+      hasCube: false,
+      confs: [0.008, 0.003, 0.019, 0.005],
+      noteOff: "<strong>실제 관측(v3_focus 원본):</strong> <code>t_open</code> 시점 꺼진 핀 비율 <code>73.3%</code>(<code>+60..80</code> 구간 <code>&gt;95%</code>). 꺼진 핀 좌표만 실물 <code>01_obs_empty</code> 출력으로 바꿔도 <strong><code>J1</code> 평균 <code>3.6°</code>(최대 <code>11.7°</code>), <code>J2</code> 평균 <code>9.1°</code>(최대 <code>26.3°</code>)</strong>가 흔들렸습니다.",
+      noteOn: "<strong>실제 관측(v3_focus_gated):</strong> <code>t_open</code>(<code>n=93, dead_ch=73.1%</code>)에서 꺼진 핀 출력을 어떤 배경 값으로 교체해도 게이트가 <code>0.0</code>으로 잘라내 <strong>유령 좌표 왜곡이 정확히 <code>0.0000° / 0.0000°</code></strong>가 됩니다."
+    },
+    cube: {
+      label: "큐브 포착 (Fg2 ON)",
+      hasCube: true,
+      confs: [0.005, 0.002, 0.985, 0.009],
+      noteOff: "<strong>문제점:</strong> 큐브를 보는 <code>Fg2(conf=0.985)</code>는 정상이지만 나머지 3개 꺼진 핀(<code>Fg0, Fg1, Fg3</code>)이 여전히 배경 노이즈 좌표 <code>(u, v, spread)</code>를 정책 입력(<code>38-D</code> 중 <code>9</code>개 좌표)에 섞어 넣습니다.",
+      noteOn: "<strong>해결 결과:</strong> 큐브 핀 <code>Fg2</code>는 <code>gate = 1.00</code>으로 원본 좌표를 손실 없이 통과시키고, 꺼진 <code>Fg0, Fg1, Fg3</code>만 깔끔하게 <code>[0, 0, 0, 0]</code>으로 끕니다."
+    }
+  };
+
+  function drawGhost() {
+    const cv = document.getElementById("cvGhost");
+    const ctx = cv.getContext("2d");
+    const p = palette();
+    const w = cv.width, h = cv.height;
+    const sc = ghScenes[ghState.scene];
+    const rng = seededRand(ghState.seed + (ghState.scene === "box" ? 11 : ghState.scene === "scan" ? 37 : 71));
+
+    ctx.clearRect(0, 0, w, h);
+
+    // Background frame region
+    ctx.fillStyle = p.dark ? "#172033" : "#e9e6de";
+    ctx.fillRect(0, 0, w, h);
+    // Wall strip
+    ctx.fillStyle = p.dark ? "#1e2a42" : "#d8dde4";
+    ctx.fillRect(0, 0, w, 58);
+
+    // 15x20 grid overlay
+    ctx.strokeStyle = p.dark ? "rgba(148,163,184,0.12)" : "rgba(15,23,42,0.08)";
+    ctx.lineWidth = 1;
+    for (let gx = 1; gx < 20; gx++) {
+      const x = (gx / 20) * w;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (let gy = 1; gy < 15; gy++) {
+      const y = (gy / 15) * h;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+
+    // Scene props
+    if (ghState.scene === "box") {
+      ctx.fillStyle = p.dark ? "#0f172a" : "#1e293b";
+      ctx.fillRect(w * 0.66, 95, 190, 118);
+      ctx.strokeStyle = p.borderStrong;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(w * 0.66, 95, 190, 118);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("타깃 상자 (빈 배경)", w * 0.66 + 95, 158);
+    }
+
+    // Gripper silhouette at bottom
+    ctx.fillStyle = p.dark ? "#1e3a8a" : "#2563eb";
+    ctx.beginPath();
+    ctx.moveTo(w * 0.42, h); ctx.lineTo(w * 0.46, h - 54);
+    ctx.lineTo(w * 0.54, h - 50); ctx.lineTo(w * 0.58, h);
+    ctx.closePath(); ctx.fill();
+
+    // Red cube if present
+    const cubePos = { x: w * 0.34, y: 122 };
+    if (sc.hasCube) {
+      ctx.fillStyle = "#dc2626";
+      ctx.beginPath();
+      ctx.roundRect(cubePos.x - 28, cubePos.y - 28, 56, 56, 8);
+      ctx.fill();
+      ctx.strokeStyle = "#7f1d1d";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("큐브", cubePos.x, cubePos.y + 4);
+    }
+
+    // Soft faint heatmap blobs on background to illustrate spatial softmax normalization
+    const pins = sc.confs.map((c, idx) => {
+      const isCubePin = sc.hasCube && idx === 2;
+      const px = isCubePin ? cubePos.x + (rng() - 0.5) * 10 : 75 + rng() * (w - 150);
+      const py = isCubePin ? cubePos.y + (rng() - 0.5) * 10 : 38 + rng() * (h - 90);
+      const spread = isCubePin ? 0.17 + rng() * 0.04 : 0.36 + rng() * 0.35;
+      const u = (px / w) * 2 - 1;
+      const v = (py / h) * 2 - 1;
+      const g = ghState.mode === "on" ? gateFn(c, 0.05, 0.20) : 1.0;
+      return {
+        idx, rawConf: c, gate: g, px, py,
+        uOut: u * g, vOut: v * g, cOut: c * g, sOut: spread * g,
+        rawU: u, rawV: v, rawS: spread, isCubePin
+      };
+    });
+
+    // Draw pins
+    let ghostCount = 0;
+    pins.forEach(pin => {
+      const isDead = pin.rawConf < 0.05;
+      if (isDead && ghState.mode === "off") ghostCount++;
+
+      if (ghState.mode === "on" && pin.gate === 0) {
+        return; // Completely suppressed on canvas
+      }
+
+      if (isDead) {
+        // Faint red radial ghost halo
+        const grad = ctx.createRadialGradient(pin.px, pin.py, 4, pin.px, pin.py, 44);
+        grad.addColorStop(0, "rgba(220, 38, 38, 0.36)");
+        grad.addColorStop(1, "rgba(220, 38, 38, 0.0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.arc(pin.px, pin.py, 44, 0, Math.PI * 2); ctx.fill();
+
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = "#dc2626";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(pin.px, pin.py, 17, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+
+        // Crosshair
+        ctx.strokeStyle = "#dc2626";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(pin.px - 9, pin.py); ctx.lineTo(pin.px + 9, pin.py);
+        ctx.moveTo(pin.px, pin.py - 9); ctx.lineTo(pin.px, pin.py + 9);
+        ctx.stroke();
+
+        // Label pill
+        ctx.fillStyle = "#991b1b";
+        ctx.beginPath(); ctx.roundRect(pin.px - 50, pin.py - 38, 100, 18, 5); ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 10px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`Fg${pin.idx} 유령 (${pin.rawConf.toFixed(3)})`, pin.px, pin.py - 25);
+      } else {
+        // Active cube pin
+        const grad = ctx.createRadialGradient(pin.px, pin.py, 6, pin.px, pin.py, 42);
+        grad.addColorStop(0, "rgba(22, 163, 74, 0.45)");
+        grad.addColorStop(1, "rgba(22, 163, 74, 0.0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.arc(pin.px, pin.py, 42, 0, Math.PI * 2); ctx.fill();
+
+        ctx.strokeStyle = "#16a34a";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.arc(pin.px, pin.py, 15, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(pin.px - 9, pin.py); ctx.lineTo(pin.px + 9, pin.py);
+        ctx.moveTo(pin.px, pin.py - 9); ctx.lineTo(pin.px, pin.py + 9);
+        ctx.stroke();
+
+        ctx.fillStyle = "#166534";
+        ctx.beginPath(); ctx.roundRect(pin.px - 44, pin.py - 39, 88, 18, 5); ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 10px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`Fg${pin.idx} ON (${pin.cOut.toFixed(2)})`, pin.px, pin.py - 26);
+      }
+    });
+
+    // If all 4 suppressed, show clean banner
+    if (ghState.mode === "on" && pins.every(pin => pin.gate === 0)) {
+      ctx.fillStyle = p.dark ? "rgba(15, 23, 42, 0.78)" : "rgba(255, 255, 255, 0.88)";
+      ctx.beginPath(); ctx.roundRect(w / 2 - 190, h / 2 - 26, 380, 52, 10); ctx.fill();
+      ctx.strokeStyle = p.success;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = p.successText;
+      ctx.font = "bold 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Fg0~Fg3 전부 OFF → [0, 0, 0, 0] (유령 좌표 0건)", w / 2, h / 2 + 5);
+    }
+
+    // Update badge & table
+    const badge = document.getElementById("ghBadge");
+    if (ghState.mode === "off") {
+      badge.className = "cg-badge bad";
+      badge.textContent = `유령 좌표 ${ghostCount}개 누수 중`;
+    } else {
+      badge.className = "cg-badge good";
+      badge.textContent = "꺼진 핀 Exact-Zero 차단 완료";
+    }
+
+    const tbody = document.getElementById("ghTableBody");
+    tbody.innerHTML = pins.map(pin => {
+      const dead = pin.rawConf < 0.05;
+      const status = dead
+        ? (ghState.mode === "off"
+            ? '<span class="cg-badge bad">유령 누수</span>'
+            : '<span class="cg-badge good">OFF · 0 차단</span>')
+        : '<span class="cg-badge accent">ON · 정상 통과</span>';
+      const uTxt = dead && ghState.mode === "off" ? `<span class="bad-txt">${pin.uOut >= 0 ? "+" : ""}${pin.uOut.toFixed(3)}</span>` : `${pin.uOut >= 0 ? "+" : ""}${pin.uOut.toFixed(3)}`;
+      const vTxt = dead && ghState.mode === "off" ? `<span class="bad-txt">${pin.vOut >= 0 ? "+" : ""}${pin.vOut.toFixed(3)}</span>` : `${pin.vOut >= 0 ? "+" : ""}${pin.vOut.toFixed(3)}`;
+      const sTxt = dead && ghState.mode === "off" ? `<span class="bad-txt">${pin.sOut.toFixed(3)}</span>` : `${pin.sOut.toFixed(3)}`;
+      return `<tr>
+        <td><code>Fg${pin.idx}</code></td>
+        <td>${status}</td>
+        <td class="num">${pin.rawConf.toFixed(3)}</td>
+        <td class="num">${pin.gate.toFixed(2)}</td>
+        <td class="num">${pin.cOut.toFixed(3)}</td>
+        <td class="num">${uTxt}</td>
+        <td class="num">${vTxt}</td>
+        <td class="num">${sTxt}</td>
+      </tr>`;
+    }).join("");
+
+    const out = document.getElementById("ghOutcome");
+    out.className = ghState.mode === "off" ? "cg-callout danger" : "cg-callout success";
+    out.innerHTML = ghState.mode === "off" ? sc.noteOff : sc.noteOn;
+  }
+
+  document.querySelectorAll("[data-gh-scene]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-gh-scene]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      ghState.scene = btn.dataset.ghScene;
+      drawGhost();
+    });
+  });
+  document.querySelectorAll("[data-gh-mode]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-gh-mode]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      ghState.mode = btn.dataset.ghMode;
+      drawGhost();
+    });
+  });
+  document.getElementById("btnGhostReseed").addEventListener("click", () => {
+    ghState.seed += 17;
+    drawGhost();
+  });
+
+  // 2. Lab 2: Linear Ramp Gate
+  const slConf = document.getElementById("slConf");
+  const slLo = document.getElementById("slLo");
+  const slHi = document.getElementById("slHi");
+
+  function drawRamp() {
+    let conf = parseFloat(slConf.value);
+    let lo = parseFloat(slLo.value);
+    let hi = parseFloat(slHi.value);
+    if (hi < lo) { hi = lo; slHi.value = hi.toFixed(2); }
+    const effHi = Math.max(hi, lo + 1e-4);
+
+    document.getElementById("slConfVal").textContent = conf.toFixed(3);
+    document.getElementById("slLoVal").textContent = lo.toFixed(3);
+    document.getElementById("slHiVal").textContent = hi.toFixed(3);
+
+    const g = gateFn(conf, lo, hi);
+    const rawU = 0.42, rawV = -0.61, rawS = 0.38;
+    const cOut = conf * g, uOut = rawU * g, vOut = rawV * g, sOut = rawS * g;
+
+    const cv = document.getElementById("cvRamp");
+    const ctx = cv.getContext("2d");
+    const p = palette();
+    const w = cv.width, h = cv.height;
+    const padL = 56, padR = 26, padT = 26, padB = 42;
+    const pw = w - padL - padR, ph = h - padT - padB;
+    const xOf = v => padL + v * pw;
+    const yOf = v => padT + (1 - v) * ph;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = p.surface;
+    ctx.fillRect(0, 0, w, h);
+
+    // 3 zone shading
+    ctx.fillStyle = p.dangerSoft;
+    ctx.globalAlpha = p.dark ? 0.5 : 0.45;
+    ctx.fillRect(xOf(0), padT, xOf(lo) - xOf(0), ph);
+
+    ctx.fillStyle = p.warnSoft;
+    ctx.fillRect(xOf(lo), padT, Math.max(1, xOf(effHi) - xOf(lo)), ph);
+
+    ctx.fillStyle = p.successSoft;
+    ctx.fillRect(xOf(effHi), padT, xOf(1) - xOf(effHi), ph);
+    ctx.globalAlpha = 1;
+
+    // Grid lines
+    ctx.strokeStyle = p.border;
+    ctx.lineWidth = 1;
+    [0, 0.25, 0.5, 0.75, 1.0].forEach(t => {
+      const y = yOf(t);
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+      ctx.fillStyle = p.subtle;
+      ctx.font = "11px ui-monospace, monospace";
+      ctx.textAlign = "right";
+      ctx.fillText(t.toFixed(2), padL - 8, y + 4);
+    });
+    [0, 0.05, 0.2, 0.4, 0.6, 0.8, 1.0].forEach(t => {
+      const x = xOf(t);
+      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
+      ctx.fillStyle = p.subtle;
+      ctx.font = "11px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(t.toFixed(2), x, padT + ph + 18);
+    });
+
+    // Zone headers
+    ctx.font = "bold 10.5px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    if (xOf(lo) - xOf(0) > 26) {
+      ctx.fillStyle = p.dangerText;
+      ctx.fillText("OFF", (xOf(0) + xOf(lo)) / 2, padT + 14);
+    }
+    if (xOf(effHi) - xOf(lo) > 36) {
+      ctx.fillStyle = p.warnText;
+      ctx.fillText("RAMP", (xOf(lo) + xOf(effHi)) / 2, padT + 14);
+    }
+    ctx.fillStyle = p.successText;
+    ctx.fillText("FULL PASS (gate = 1.0)", (xOf(effHi) + xOf(1)) / 2, padT + 14);
+
+    // Axis label
+    ctx.fillStyle = p.muted;
+    ctx.font = "bold 11.5px system-ui, sans-serif";
+    ctx.fillText("입력 raw_conf", padL + pw / 2, h - 8);
+
+    // Plot gate(conf)
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i <= 400; i++) {
+      const xv = i / 400;
+      const yv = gateFn(xv, lo, hi);
+      if (i === 0) ctx.moveTo(xOf(xv), yOf(yv));
+      else ctx.lineTo(xOf(xv), yOf(yv));
+    }
+    ctx.stroke();
+
+    // Plot conf_out = conf * gate(conf)
+    ctx.strokeStyle = p.success;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    for (let i = 0; i <= 400; i++) {
+      const xv = i / 400;
+      const yv = xv * gateFn(xv, lo, hi);
+      if (i === 0) ctx.moveTo(xOf(xv), yOf(yv));
+      else ctx.lineTo(xOf(xv), yOf(yv));
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Threshold vertical lines
+    [lo, effHi].forEach(th => {
+      ctx.strokeStyle = p.warn;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(xOf(th), padT); ctx.lineTo(xOf(th), padT + ph); ctx.stroke();
+      ctx.setLineDash([]);
+    });
+
+    // Current raw_conf marker
+    const cx = xOf(conf);
+    ctx.strokeStyle = p.text;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + ph); ctx.stroke();
+
+    ctx.fillStyle = p.accent;
+    ctx.beginPath(); ctx.arc(cx, yOf(g), 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = p.success;
+    ctx.beginPath(); ctx.arc(cx, yOf(cOut), 5, 0, Math.PI * 2); ctx.fill();
+
+    // Legend top-right
+    const lx = w - 235, ly = padT + 30;
+    ctx.fillStyle = p.alt;
+    ctx.beginPath(); ctx.roundRect(lx, ly, 200, 46, 6); ctx.fill();
+    ctx.strokeStyle = p.border; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = p.accent; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(lx + 10, ly + 15); ctx.lineTo(lx + 36, ly + 15); ctx.stroke();
+    ctx.fillStyle = p.text; ctx.font = "11px ui-monospace, monospace"; ctx.textAlign = "left";
+    ctx.fillText(`gate     = ${g.toFixed(3)}`, lx + 44, ly + 19);
+    ctx.strokeStyle = p.success; ctx.lineWidth = 2.5; ctx.setLineDash([5, 3]);
+    ctx.beginPath(); ctx.moveTo(lx + 10, ly + 33); ctx.lineTo(lx + 36, ly + 33); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillText(`conf_out = ${cOut.toFixed(3)}`, lx + 44, ly + 37);
+
+    // Status badge & calculator
+    const badge = document.getElementById("rampBadge");
+    if (g === 0) {
+      badge.className = "cg-badge bad";
+      badge.textContent = `OFF · Exact-Zero (gate = 0.000)`;
+    } else if (g < 1) {
+      badge.className = "cg-badge warn";
+      badge.textContent = `RAMPING (gate = ${g.toFixed(3)})`;
+    } else {
+      badge.className = "cg-badge good";
+      badge.textContent = `FULL PASS (gate = 1.000)`;
+    }
+
+    document.getElementById("rampCalc").innerHTML =
+      `raw_vec = [${conf.toFixed(3)}, +${rawU.toFixed(2)}, ${rawV.toFixed(2)}, ${rawS.toFixed(2)}]<br/>` +
+      `× gate (${g.toFixed(3)})<br/>` +
+      `<strong>out_vec = [${cOut.toFixed(3)}, ${uOut >= 0 ? "+" : ""}${uOut.toFixed(3)}, ${vOut.toFixed(3)}, ${sOut.toFixed(3)}]</strong>`;
+  }
+
+  [slConf, slLo, slHi].forEach(el => el.addEventListener("input", drawRamp));
+  document.querySelectorAll("[data-ramp-preset]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const k = btn.dataset.rampPreset;
+      if (k === "dead") { slLo.value = "0.05"; slHi.value = "0.20"; slConf.value = "0.004"; }
+      else if (k === "mid") { slLo.value = "0.05"; slHi.value = "0.20"; slConf.value = "0.120"; }
+      else if (k === "on") { slLo.value = "0.05"; slHi.value = "0.20"; slConf.value = "0.980"; }
+      else if (k === "step") { slLo.value = "0.05"; slHi.value = "0.05"; slConf.value = "0.051"; }
+      else { slLo.value = "0.05"; slHi.value = "0.20"; slConf.value = "0.030"; }
+      drawRamp();
+    });
+  });
+
+  // 3. Lab 3: Stage A inside vs decoupled
+  let abMode = "inside";
+  const abData = {
+    inside: {
+      vals: ["58.22%", "65.31%", "0.0%", "+15.8° (정지)"],
+      widths: [58.22, 65.31, 0, 22.6],
+      color: "danger",
+      cls: "cg-callout danger",
+      msg: "<strong>실패 원인 (<code>v3_gated</code>, <code>logs/train_v3_gated_20261224.log</code>):</strong> <code>Stage A</code> 내부에 미분 가능한 <code>u · gate(conf)</code>가 들어가자, 행동 변위 손실의 기울기 <code>∂L_delta/∂conf = (∂L_delta/∂u_out) · u · (1/0.15)</code>(가중치 <code>1.0</code>, 램프 기울기 <code>6.67×</code>)가 희소성 벌점(<code>sparsity_weight=0.02</code>)을 Epoch 1부터 압도했습니다. 결과: <code>VaSp 0.177 → 0.329</code>, 빈 책상 <code>Fg2=0.670 / Fg3=0.873</code>, <code>Sink 99.54% → 58.22%</code> 붕괴, 오프라인 상자 투하 정지 재발(<code>maxJ2 -3.4° / maxG6 +15.8°</code>)."
+    },
+    decoupled: {
+      vals: ["99.54%", "99.58%", "35.1%", "+70.1° (PASS)"],
+      widths: [99.54, 99.58, 35.1, 100],
+      color: "success",
+      cls: "cg-callout success",
+      msg: "<strong>해결 결과 (<code>v3_focus_gated</code>, <code>logs/train_v3_focus_gated_20261224.log</code>):</strong> <code>Stage A</code>를 비게이트(<code>conf_gate=[0, 0]</code>)로 두어 <code>Background Sink</code>(<code>99.54% / 99.58%</code>)와 희소성(<code>all-4-OFF 35.1%</code>)을 그대로 지키고, Extract 이후에만 <code>[0.05, 0.20]</code> 게이트를 적용했습니다. 결과: <code>Val L1 = 0.0833</code>, 오프라인 프로브 <strong><code>5/5 PASS</code></strong>, <strong>OOD <code>17/18 G · 15/18 P</code></strong>, 실물 상자 투하 <strong><code>21/21</code></strong> 달성."
+    }
+  };
+
+  function drawAblation() {
+    const svg = document.getElementById("svgGradient");
+    const p = palette();
+    if (abMode === "inside") {
+      svg.innerHTML = `
+        <defs>
+          <marker id="arB" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="${p.borderStrong}"/></marker>
+          <marker id="arR" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="${p.danger}"/></marker>
+        </defs>
+        <text x="14" y="24" font-size="12" font-weight="700" fill="${p.danger}">v3_gated: Stage A 내부에 게이트 포함 → 역전파 지름길로 Sink 붕괴</text>
+        <rect x="14" y="42" width="160" height="62" rx="8" fill="${p.surface}" stroke="${p.borderStrong}" stroke-width="1.4"/>
+        <text x="94" y="68" font-size="11.5" font-weight="700" text-anchor="middle" fill="${p.text}">1×1 Conv + Sink</text>
+        <text x="94" y="86" font-size="10" text-anchor="middle" fill="${p.subtle}">conf, (u, v, spread)</text>
+        <line x1="174" y1="73" x2="218" y2="73" stroke="${p.borderStrong}" stroke-width="1.8" marker-end="url(#arB)"/>
+        <rect x="220" y="42" width="186" height="62" rx="8" fill="${p.dangerSoft}" stroke="${p.danger}" stroke-width="1.8"/>
+        <text x="313" y="66" font-size="11.5" font-weight="700" text-anchor="middle" fill="${p.dangerText}">gate [0.05, 0.20]</text>
+        <text x="313" y="84" font-size="10" text-anchor="middle" fill="${p.dangerText}">u_out = u · gate(conf)</text>
+        <line x1="406" y1="73" x2="452" y2="73" stroke="${p.borderStrong}" stroke-width="1.8" marker-end="url(#arB)"/>
+        <rect x="454" y="42" width="176" height="62" rx="8" fill="${p.surface}" stroke="${p.borderStrong}" stroke-width="1.4"/>
+        <text x="542" y="68" font-size="11.5" font-weight="700" text-anchor="middle" fill="${p.text}">ActionDelta MLP</text>
+        <text x="542" y="86" font-size="10" text-anchor="middle" fill="${p.subtle}">미래 관절 변위 예측</text>
+        <line x1="630" y1="73" x2="674" y2="73" stroke="${p.borderStrong}" stroke-width="1.8" marker-end="url(#arB)"/>
+        <rect x="676" y="42" width="168" height="62" rx="8" fill="${p.surface}" stroke="${p.danger}" stroke-width="1.6"/>
+        <text x="760" y="66" font-size="11.5" font-weight="700" text-anchor="middle" fill="${p.dangerText}">L_delta (가중 1.0)</text>
+        <text x="760" y="84" font-size="10" text-anchor="middle" fill="${p.subtle}">vs L_sp (가중 0.02)</text>
+        <path d="M760,104 L760,152 L94,152 L94,107" fill="none" stroke="${p.danger}" stroke-width="2.4" stroke-dasharray="6,4" marker-end="url(#arR)"/>
+        <rect x="242" y="138" width="376" height="28" rx="14" fill="${p.surface}"/>
+        <rect x="242" y="138" width="376" height="28" rx="14" fill="${p.dangerSoft}" stroke="${p.danger}" stroke-width="1.3"/>
+        <text x="430" y="156" font-size="10.5" font-weight="700" text-anchor="middle" fill="${p.dangerText}">역전파: ∂L_delta/∂conf = (∂L/∂u_out) · u · 6.67 → 모든 핀 강제 ON!</text>
+        <text x="430" y="185" font-size="10.2" text-anchor="middle" fill="${p.muted}">결과: 빈 책상에서도 Fg2=0.670 / Fg3=0.873 켜짐 · Sink 58.22%로 붕괴</text>
+      `;
+    } else {
+      svg.innerHTML = `
+        <defs>
+          <marker id="arB2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="${p.borderStrong}"/></marker>
+          <marker id="arG" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="${p.success}"/></marker>
+        </defs>
+        <text x="14" y="24" font-size="12" font-weight="700" fill="${p.success}">v3_focus_gated: Stage A 비게이트로 Sink 보존 → Extract 이후 게이트 분리</text>
+        <rect x="14" y="42" width="194" height="62" rx="8" fill="${p.successSoft}" stroke="${p.success}" stroke-width="1.8"/>
+        <text x="111" y="66" font-size="11.5" font-weight="700" text-anchor="middle" fill="${p.successText}">Stage A (gate=[0, 0])</text>
+        <text x="111" y="84" font-size="10" text-anchor="middle" fill="${p.successText}">Sink 99.54% / 99.58% 학습</text>
+        <line x1="208" y1="73" x2="258" y2="73" stroke="${p.borderStrong}" stroke-width="2" marker-end="url(#arB2)"/>
+        <line x1="233" y1="42" x2="233" y2="122" stroke="${p.success}" stroke-width="1.6" stroke-dasharray="4,4"/>
+        <rect x="214" y="25" width="38" height="17" rx="4" fill="${p.surface}" stroke="${p.success}" stroke-width="1"/>
+        <text x="233" y="37" font-size="9.5" font-weight="700" text-anchor="middle" fill="${p.successText}">동결</text>
+        <rect x="260" y="42" width="196" height="62" rx="8" fill="${p.warnSoft}" stroke="${p.warn}" stroke-width="1.8"/>
+        <text x="358" y="66" font-size="11.5" font-weight="700" text-anchor="middle" fill="${p.warnText}">gate [0.05, 0.20]</text>
+        <text x="358" y="84" font-size="10" text-anchor="middle" fill="${p.warnText}">Extract / Eval / Deploy 전용</text>
+        <line x1="456" y1="73" x2="500" y2="73" stroke="${p.borderStrong}" stroke-width="1.8" marker-end="url(#arB2)"/>
+        <rect x="502" y="42" width="166" height="62" rx="8" fill="${p.accentSoft}" stroke="${p.accent}" stroke-width="1.6"/>
+        <text x="585" y="66" font-size="11.5" font-weight="700" text-anchor="middle" fill="${p.accent}">Stage B State-ACT</text>
+        <text x="585" y="84" font-size="10" text-anchor="middle" fill="${p.subtle}">Exact-Zero 데이터 학습</text>
+        <line x1="668" y1="73" x2="704" y2="73" stroke="${p.borderStrong}" stroke-width="1.8" marker-end="url(#arB2)"/>
+        <rect x="706" y="42" width="138" height="62" rx="8" fill="${p.successSoft}" stroke="${p.success}" stroke-width="1.6"/>
+        <text x="775" y="66" font-size="11.5" font-weight="700" text-anchor="middle" fill="${p.successText}">실물 · OOD</text>
+        <text x="775" y="84" font-size="10" text-anchor="middle" fill="${p.successText}">21/21 · 17/18</text>
+        <rect x="132" y="136" width="290" height="28" rx="14" fill="${p.successSoft}" stroke="${p.success}" stroke-width="1.3"/>
+        <text x="277" y="154" font-size="10.4" font-weight="700" text-anchor="middle" fill="${p.successText}">게이트 기울기가 Stage A로 역류하지 않음 (완전 차단)</text>
+        <text x="430" y="185" font-size="10.2" text-anchor="middle" fill="${p.muted}">결과: Sink 99.54%/99.58% 보존 + 유령 좌표 0.0000° + all-4-OFF 35.1%</text>
+      `;
+    }
+
+    const d = abData[abMode];
+    const barColor = d.color === "danger" ? p.danger : p.success;
+    d.vals.forEach((txt, i) => {
+      document.getElementById("abVal" + i).textContent = txt;
+      const bar = document.getElementById("abBar" + i);
+      bar.style.width = d.widths[i] + "%";
+      bar.style.background = barColor;
+    });
+    const ex = document.getElementById("abExplain");
+    ex.className = d.cls;
+    ex.innerHTML = d.msg;
+  }
+
+  document.querySelectorAll("[data-ab-mode]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-ab-mode]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      abMode = btn.dataset.abMode;
+      drawAblation();
+    });
+  });
+
+  // Theme toggle redraws canvases & SVGs
+  themeBtn.addEventListener("click", () => {
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    if (isDark) {
+      document.documentElement.removeAttribute("data-theme");
+      localStorage.setItem("so101-theme", "light");
+      themeBtn.textContent = "다크 모드";
+    } else {
+      document.documentElement.setAttribute("data-theme", "dark");
+      localStorage.setItem("so101-theme", "dark");
+      themeBtn.textContent = "라이트 모드";
+    }
+    drawGhost();
+    drawRamp();
+    drawAblation();
+  });
+
+  // Image lightbox
+  const lb = document.getElementById("lightbox");
+  const lbImg = document.getElementById("lightboxImg");
+  document.querySelectorAll(".cg-img-card img").forEach(img => {
+    img.addEventListener("click", () => {
+      lbImg.src = img.src;
+      lbImg.alt = img.alt;
+      lb.classList.add("open");
+    });
+  });
+  lb.addEventListener("click", () => lb.classList.remove("open"));
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") lb.classList.remove("open");
+  });
+
+  // Initial draw
+  drawGhost();
+  drawRamp();
+  drawAblation();
+})();
+</script>
+</body>
+</html>

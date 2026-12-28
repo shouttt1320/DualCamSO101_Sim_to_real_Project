@@ -954,6 +954,7 @@
         <ul class="nav-list">
           <li><a href="spatial_softmax_k4_guide.html">Spatial Softmax &amp; K=4 <span class="nav-date">→</span></a></li>
           <li><a href="stage1_focus_upgrade_guide.html">Stage 1: FiLM · SODA · K=4 <span class="nav-date">→</span></a></li>
+          <li><a href="confidence_gate_guide.html">Confidence Gate · 유령 좌표 <span class="nav-date">→</span></a></li>
         </ul>
       </div>
 
@@ -1570,6 +1571,7 @@
               <li><strong>분리 게이팅(<code>v3_focus_gated</code>) · SODA 4D 버그 수정 · 앙상블 리셋:</strong> <code>Stage A</code>는 비게이트로 두어 Sink(<code>99.54%/99.58%</code>)를 보존하고 Extract 이후에만 <code>Confidence Gate [0.05, 0.20]</code>(<code>exact-zero</code>, <code>max_abs_diff=3e-8</code>)를 적용. <code>compute_soda_consistency_loss</code>의 3D/4D 버그와 <code>--vis-gate</code> 해제 시 <code>TemporalEnsembler</code> 리셋도 함께 반영했다(<code>StB Val L1=0.0833</code>).</li>
               <li><strong>시뮬 · 실물 성과:</strong> 유령 좌표 왜곡 <strong><code>0.0000°</code></strong>, 오프라인 프로브 <strong><code>5/5 PASS</code></strong>, 빈 책상 오탐 파지 <code>0</code>건. <strong>OOD <code>17/18 (94.4%) G · 15/18 (83.3%) P</code></strong>(<code>R=0.35m</code> <code>6/6G·5/6P</code>), <strong>Far38 <code>3/6G·2/6P</code></strong>. 실물 SO-101(<code>2026-12-28</code>, 28회)에서 파지 유지 건 상자 투하 <strong><code>21/21 (100.0%)</code></strong>, <strong><code>Ep #15~#28</code> <code>14/14</code> 연속 완주</strong>(<code>dt 13.4ms</code>, 트립 <code>0</code>) 달성.</li>
             </ul>
+            <a class="guide-cta-soft" href="confidence_gate_guide.html">Confidence Gate 작동 원리 인터랙티브 가이드 열기 →</a>
             <div class="stage-visuals">
               <div class="stage-diagram">
                 <div class="stage-diagram-title">
@@ -2502,6 +2504,7 @@
             <div class="phase-body">
               <div class="report-links">
                 <a class="report-link" href="https://github.com/shouttt1320/DualCamSO101_Sim_to_real_Project/blob/main/docs/notion/phase5_v3_focus_gated_confidence_gate_report.md" target="_blank" rel="noopener">상세 보고서: phase5_v3_focus_gated_confidence_gate_report.md ↗</a>
+                <a class="guide-cta" href="confidence_gate_guide.html">Confidence Gate 작동 원리 인터랙티브 가이드 열기 →</a>
               </div>
               <div class="callout success" style="margin-top: 12px;">
                 <strong>핵심 성과 (<code>v3_focus_gated</code>):</strong> 꺼진 핀(<code>conf&lt;0.05</code>) 유령 좌표 누수 왜곡을 <code>3.6°/9.1°(max 26.3°) → <strong>0.0000°</strong></code>로 제거하고 <code>Background Sink</code> <code>99.54%/99.58%</code>를 보존. <strong>OOD <code>17/18 (94.4%) G · 15/18 (83.3%) P</code></strong>(<code>R=0.35m 6/6G·5/6P</code>)와 실물 SO-101 상자 투하 <strong><code>21/21 (100.0%)</code> · <code>Ep #15~#28</code> <code>14/14</code> 연속 완주</strong>를 달성했다.
@@ -2533,6 +2536,7 @@
                 </div>
               </div>
               <div class="source-links">
+                <span>심화 가이드: <a href="confidence_gate_guide.html">confidence_gate_guide.html</a></span>
                 <span>근거 파일: <code>docs/notion/phase5_v3_focus_gated_confidence_gate_report.md</code> · <code>logs/train_v3_focus_gated_20261224.log</code> · <code>logs/eval_v3_focus_gated_{id,ood,far38}.log</code> · <code>safety_telemetry_20261228_204641.csv</code></span>
               </div>
             </div>
@@ -2657,7 +2661,7 @@
               </tr>
               <tr>
                 <td><strong>Confidence Gate &amp; 유령 좌표(Ghost Coordinates)</strong></td>
-                <td><code>conf</code>가 임계치(<code>0.05</code>) 미만으로 사실상 꺼진 핀이 비영 <code>(u, v, spread)</code> 노이즈를 정책에 흘리는 현상이 유령 좌표 누수다. <code>Stage A</code> 표현 학습은 비게이트로 두어 <code>Background Sink</code>를 보존하고, Extract 이후에만 선형 램프 게이트 <code>[0.05, 0.20]</code>를 곱해 <code>conf≤0.05</code> 시 4차원 전체를 정확히 <code>0</code>으로 차단한다.</td>
+                <td><code>conf</code>가 임계치(<code>0.05</code>) 미만으로 사실상 꺼진 핀이 비영 <code>(u, v, spread)</code> 노이즈를 정책에 흘리는 현상이 유령 좌표 누수다. <code>Stage A</code> 표현 학습은 비게이트로 두어 <code>Background Sink</code>를 보존하고, Extract 이후에만 선형 램프 게이트 <code>[0.05, 0.20]</code>를 곱해 <code>conf≤0.05</code> 시 4차원 전체를 정확히 <code>0</code>으로 차단한다. (<a href="confidence_gate_guide.html">인터랙티브 가이드 →</a>)</td>
               </tr>
             </tbody>
           </table>
