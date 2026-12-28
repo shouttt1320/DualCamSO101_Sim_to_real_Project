@@ -907,7 +907,7 @@
       <div class="brand">
         <span class="brand-tag">Isaac Sim 6.2.0 / SO-101</span>
         <h1>DualCam SO-101<br />Sim-to-Real Archive</h1>
-        <p>2026.11.10 – 2026.12.22<br />로컬 Notion 15개 보고서 + 최신 v3_focus 통합본</p>
+        <p>2026.11.10 – 2026.12.28<br />로컬 Notion 16개 보고서 + v3_focus_gated 실물 검증 통합본</p>
         <div style="display:flex; flex-direction:column; gap:6px; margin-top:10px;">
           <a class="guide-cta-soft" style="margin-top:0; justify-content:center;" href="https://robotics-portfolio-six.vercel.app/projects/dualcam-so101.html" target="_blank" rel="noopener">← 포트폴리오 요약본 보기</a>
           <a class="guide-cta-soft" style="margin-top:0; justify-content:center;" href="https://github.com/shouttt1320/DualCamSO101_Sim_to_real_Project" target="_blank" rel="noopener">GitHub 저장소 ↗</a>
@@ -937,13 +937,14 @@
           <li><a href="#phase-5-d">Phase 5-D 무라벨 SSM+Sink <span class="nav-date">12/19</span></a></li>
           <li><a href="#phase-5-e">Phase 5-E v2 IK 버그 복구 <span class="nav-date">12/21</span></a></li>
           <li><a href="#phase-5-f">Phase 5-F Clean v2 · v3_focus <span class="nav-date">12/22</span></a></li>
+          <li><a href="#phase-5-g">Phase 5-G Confidence Gate · 실물 <span class="nav-date">12/28</span></a></li>
         </ul>
       </div>
 
       <div>
         <div class="nav-group-title">Reference</div>
         <ul class="nav-list">
-          <li><a href="#troubleshooting">핵심 트러블슈팅 9선</a></li>
+          <li><a href="#troubleshooting">핵심 트러블슈팅 10선</a></li>
           <li><a href="#glossary">핵심 용어 빠른 사전</a></li>
         </ul>
       </div>
@@ -1001,35 +1002,35 @@
 
         <div class="kpi-grid">
           <div class="kpi">
-            <div class="kpi-label">In-Domain 18-pt 시뮬 최고 성능</div>
+            <div class="kpi-label">In-Domain 18-pt 시뮬 최고 파지</div>
             <div class="kpi-value accent">16 / 18 (88.9%)</div>
             <div class="kpi-sub">
-              <code>resnet18_sink_ssm_act_v3_focus</code> (무라벨 K=4+FiLM+SODA, <code>7.60ms</code>) 역대 최고 ·
-              <code>R=0.35m</code> <code>4/6</code> 달성 (<code>v1 3/6</code>, <code>v2 2/6</code>)
+              <code>v3_focus</code>(안착 <code>16/18</code>, <code>7.60ms</code>) · <code>v3_focus_gated</code>(안착 <code>15/18</code>, <code>7.61ms</code>) ·
+              <code>Far38</code> <code>3/6G · 2/6P</code> (<code>v2/v3</code> 대비 향상)
             </div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">OOD 낯선 배경 방어력 (18-pt)</div>
-            <div class="kpi-value success">15 / 18 파지 (0.0%p)</div>
+            <div class="kpi-label">OOD 낯선 배경 최고 성능 (18-pt)</div>
+            <div class="kpi-value success">17 / 18 파지 (94.4%)</div>
             <div class="kpi-sub">
-              <code>resnet18_sink_ssm_act</code> (v1 · clean v2) 안착 <code>12/18 (66.7%)</code> · E2E 2종 안착 <code>0/18</code> ·
-              <code>v3_focus</code> 근·중거리 OOD <code>11/12</code> 파지 · <code>10/12</code> 안착 (<code>Sink 99.58%</code>)
+              <code>v3_focus_gated</code> 안착 <code>15/18 (83.3%)</code> · <code>R=0.35m</code> <code>2/6→6/6G · 5/6P</code> ·
+              빈 책상 Sink <code>99.58%</code> (<code>E2E</code> 2종 안착 <code>0/18</code>)
             </div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">실물 SO-101 Zero-Shot 4-pt 완주</div>
-            <div class="kpi-value accent">3 / 4 (75.0%)</div>
+            <div class="kpi-label">실물 SO-101 28회 검증 (v3_focus_gated)</div>
+            <div class="kpi-value accent">14 / 14 연속 (상자 21/21)</div>
             <div class="kpi-sub">
-              <code>dinov2_state_act</code> 초기 시야 밖 원거리 <code>(0,35)</code>·<code>(13.5,33)</code> 포함 완주 ·
-              실물 50Hz 제어 / 추론 <code>9.27ms</code>
+              파지 유지 건 상자 투하 <code>21/21 (100.0%)</code> · <code>Ep #15~#28</code> 연속 완주 ·
+              <code>33cm</code> 이내 대부분 성공 · <code>dt 13.4ms</code> · 트립 <code>0</code>
             </div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">하드웨어 안전 · v2 클린 재수집</div>
+            <div class="kpi-label">하드웨어 안전 · 유령 좌표 차단</div>
             <div class="kpi-value">33 / 33 Pass</div>
             <div class="kpi-sub">
-              6축 전 관절 과부하 가드 단위 테스트 통과 ·
-              클린 <code>v2</code> <code>180/180</code> 재수집 수직 자세 <code>0/156</code> 확보 (실물 바닥 꽂기 완전 해소)
+              6축 전 관절 과부하 가드 통과 · 분리 <code>Confidence Gate</code> 유령 좌표 왜곡 <code>0.0000°</code> ·
+              Sink <code>99.54% / 99.58%</code> 보존
             </div>
           </div>
         </div>
@@ -1072,7 +1073,7 @@
       <section id="roadmap">
         <div class="section-head">
           <div>
-            <h3>전체 프로젝트 진화 로드맵 (1단계 → 7단계)</h3>
+            <h3>전체 프로젝트 진화 로드맵 (1단계 → 8단계)</h3>
             <p>각 단계에서 무엇을 만들었고, 어떤 사진·도식·지표 때문에 다음 단계로 전환했는지 인과 흐름으로 정리했습니다. (이미지는 클릭 시 확대됩니다.)</p>
           </div>
         </div>
@@ -1547,8 +1548,102 @@
             </div>
           </div>
           <div class="stage-transition">
+            <div class="transition-box">
+              <strong>전환 계기 → 8단계:</strong> <code>v3_focus</code> 첫 실물 배포(<code>2026-12-23</code>, 8회)에서 <strong>상자 위 투하 정지 <code>0/7</code></strong> 및 탐색 중 헛손질(우측 <code>dJ1</code> 과회전)이 발생. 반사실 리플레이로 꺼진 핀(<code>conf&lt;0.05</code>)의 비영 유령 좌표 누수(<code>73~95%</code>)와 <code>--vis-gate</code> 해제 시 앙상블 스캔 잔류를 주원인으로 규명해 8단계로 진입했다.
+            </div>
+          </div>
+
+          <!-- Stage 8 -->
+          <div class="stage-card milestone">
+            <div class="stage-head">
+              <div class="stage-head-left">
+                <span class="stage-badge">8단계</span>
+                <span class="stage-title">분리 Confidence Gate(<code>v3_focus_gated</code>)로 유령 좌표 차단 — OOD 17/18 · 실물 상자 투하 21/21</span>
+              </div>
+              <div class="stage-head-left">
+                <span class="pill">2026-12-23 – 12-28</span>
+                <span class="pill success">Phase 5-G</span>
+              </div>
+            </div>
+            <ul class="stage-points">
+              <li><strong>원인 규명 &amp; 1차 시도(<code>v3_gated</code>) 교훈:</strong> <code>v3_focus</code> 원본은 <code>01_obs_empty</code> 리플레이에서 정지(<code>-3.7°/+17.2°</code>)를 재현했지만 동일 가중치에 <code>conf&lt;0.1→0</code> 마스킹만 걸어도 즉시 투하(<code>+11.0°/+70.1°</code>)됐다. 반면 <code>Stage A</code> 내부에 게이트를 넣은 <code>v3_gated</code>는 <code>∂L1/∂conf</code>가 희소성 손실을 압도해 <strong>Sink가 <code>99.54%→58.22%</code>로 붕괴</strong>하며 정지가 재발(Ablation 보존)했다.</li>
+              <li><strong>분리 게이팅(<code>v3_focus_gated</code>) · SODA 4D 버그 수정 · 앙상블 리셋:</strong> <code>Stage A</code>는 비게이트로 두어 Sink(<code>99.54%/99.58%</code>)를 보존하고 Extract 이후에만 <code>Confidence Gate [0.05, 0.20]</code>(<code>exact-zero</code>, <code>max_abs_diff=3e-8</code>)를 적용. <code>compute_soda_consistency_loss</code>의 3D/4D 버그와 <code>--vis-gate</code> 해제 시 <code>TemporalEnsembler</code> 리셋도 함께 반영했다(<code>StB Val L1=0.0833</code>).</li>
+              <li><strong>시뮬 · 실물 성과:</strong> 유령 좌표 왜곡 <strong><code>0.0000°</code></strong>, 오프라인 프로브 <strong><code>5/5 PASS</code></strong>, 빈 책상 오탐 파지 <code>0</code>건. <strong>OOD <code>17/18 (94.4%) G · 15/18 (83.3%) P</code></strong>(<code>R=0.35m</code> <code>6/6G·5/6P</code>), <strong>Far38 <code>3/6G·2/6P</code></strong>. 실물 SO-101(<code>2026-12-28</code>, 28회)에서 파지 유지 건 상자 투하 <strong><code>21/21 (100.0%)</code></strong>, <strong><code>Ep #15~#28</code> <code>14/14</code> 연속 완주</strong>(<code>dt 13.4ms</code>, 트립 <code>0</code>) 달성.</li>
+            </ul>
+            <div class="stage-visuals">
+              <div class="stage-diagram">
+                <div class="stage-diagram-title">
+                  <span><code>v3_focus_gated</code> 분리 게이팅 파이프라인 (Stage A Sink 보존 + Extract 이후 Exact-Zero)</span>
+                  <span class="pill success">Ghost Shift 0.0000° · Sink 99.54%/99.58%</span>
+                </div>
+                <svg viewBox="0 0 760 98" role="img" aria-label="v3_focus_gated 분리 게이팅 파이프라인">
+                  <rect x="8" y="16" width="218" height="66" rx="8" fill="var(--surface)" stroke="var(--success)" stroke-width="1.4"/>
+                  <text x="117" y="38" font-size="11" font-weight="700" text-anchor="middle" fill="var(--success)">Stage A (비게이트 유지)</text>
+                  <text x="117" y="55" font-size="9.6" text-anchor="middle" fill="var(--text-muted)">conf_gate=[0, 0] · SODA 4D 수정</text>
+                  <text x="117" y="70" font-size="9.4" text-anchor="middle" fill="var(--text-subtle)">Background Sink 99.54% / 99.58% 보존</text>
+
+                  <line x1="226" y1="49" x2="256" y2="49" stroke="var(--border-strong)" stroke-width="1.8"/>
+
+                  <rect x="258" y="16" width="244" height="66" rx="8" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.4"/>
+                  <text x="380" y="38" font-size="11" font-weight="700" text-anchor="middle" fill="var(--warn)">Confidence Gate [0.05, 0.20]</text>
+                  <text x="380" y="55" font-size="9.6" text-anchor="middle" fill="var(--text-muted)">conf ≤ 0.05 → [0, 0, 0, 0] (Exact-Zero)</text>
+                  <text x="380" y="70" font-size="9.4" text-anchor="middle" fill="var(--text-subtle)">all-4-OFF 35.1% · diff 3e-8 · 왜곡 0.0000°</text>
+
+                  <line x1="502" y1="49" x2="532" y2="49" stroke="var(--border-strong)" stroke-width="1.8"/>
+
+                  <rect x="534" y="16" width="218" height="66" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4"/>
+                  <text x="643" y="38" font-size="11" font-weight="700" text-anchor="middle" fill="var(--accent)">Stage B · 실물 배포</text>
+                  <text x="643" y="55" font-size="9.6" text-anchor="middle" fill="var(--text-muted)">Val L1=0.0833 · vis-gate 리셋</text>
+                  <text x="643" y="70" font-size="9.4" text-anchor="middle" fill="var(--text-subtle)">OOD 17/18 · 실물 투하 21/21 (14연속)</text>
+                </svg>
+              </div>
+              <div class="stage-diagram">
+                <div class="stage-diagram-title">
+                  <span><code>v3_focus</code> vs <code>v3_focus_gated</code> 핵심 지표 전이</span>
+                  <span class="pill accent">OOD 원거리 · 실물 투하 대폭 개선</span>
+                </div>
+                <div class="mini-bars">
+                  <div class="mini-bar-item">
+                    <div class="mini-bar-head"><span>OOD 18-pt 안착 — <code>v3_focus</code></span><strong>11/18 (61.1%)</strong></div>
+                    <div class="mini-bar-track"><div class="mini-bar-fill" style="width:61.1%; background:var(--text-subtle);"></div></div>
+                  </div>
+                  <div class="mini-bar-item">
+                    <div class="mini-bar-head"><span>OOD 18-pt 안착 — <code>v3_focus_gated</code></span><strong style="color:var(--accent);">15/18 (83.3%)</strong></div>
+                    <div class="mini-bar-track"><div class="mini-bar-fill" style="width:83.3%; background:var(--accent);"></div></div>
+                  </div>
+                  <div class="mini-bar-item">
+                    <div class="mini-bar-head"><span>OOD R=0.35m 파지 — <code>v3_focus</code></span><strong>2/6 (33.3%)</strong></div>
+                    <div class="mini-bar-track"><div class="mini-bar-fill" style="width:33.3%; background:var(--text-subtle);"></div></div>
+                  </div>
+                  <div class="mini-bar-item">
+                    <div class="mini-bar-head"><span>OOD R=0.35m 파지 — <code>v3_focus_gated</code></span><strong style="color:var(--success);">6/6 (100.0%)</strong></div>
+                    <div class="mini-bar-track"><div class="mini-bar-fill" style="width:100%; background:var(--success);"></div></div>
+                  </div>
+                  <div class="mini-bar-item">
+                    <div class="mini-bar-head"><span>실물 상자 투하 — <code>v3_focus</code> (2026-12-23)</span><strong style="color:var(--danger);">0/7 (0.0%)</strong></div>
+                    <div class="mini-bar-track"><div class="mini-bar-fill" style="width:0%; background:var(--danger);"></div></div>
+                  </div>
+                  <div class="mini-bar-item">
+                    <div class="mini-bar-head"><span>실물 상자 투하 — <code>v3_focus_gated</code> (2026-12-28)</span><strong style="color:var(--success);">21/21 (100.0%)</strong></div>
+                    <div class="mini-bar-track"><div class="mini-bar-fill" style="width:100%; background:var(--success);"></div></div>
+                  </div>
+                </div>
+              </div>
+              <div class="stage-media-2">
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/v3_focus_gated_real_overlays_left.png" alt="v3_focus_gated Real Left Camera Overlays" loading="lazy" />
+                  <figcaption><strong>v3_focus_gated 실물 좌안 4장면:</strong> 꺼진 핀(<code>Fg0/1/3</code> 등)은 십자선 없이 <code>OFF (raw=0.00)</code>로 차단되고 빈 책상(<code>01_obs_empty</code>) <code>Fg2</code>도 <code>p=0.00 (empty)</code>·Sink <code>99.54%</code> 유지. <code>02/03</code>은 <code>Fg2 p=1.00 err=21~27px</code>, <code>04_pregrasp_closeup</code>은 <code>Fg0 p=1.00 err=22px</code>로 전환.</figcaption>
+                </figure>
+                <figure class="img-card" style="margin:0;">
+                  <img src="images/v3_focus_gated_ood_overlays_left.png" alt="v3_focus_gated OOD Left Camera Overlays" loading="lazy" />
+                  <figcaption><strong>v3_focus_gated OOD 좌안 (월넛 책상):</strong> 빈 책상에서 4핀 전부 <code>OFF (raw=0.00~0.02)</code>·Sink <code>99.58%</code>, 큐브 등장 시 <code>Fg2</code> 단독 <code>p=1.00 (err=16~17px, Δconf=+1.000)</code>.</figcaption>
+                </figure>
+              </div>
+            </div>
+          </div>
+          <div class="stage-transition">
             <div class="transition-box next-goal">
-              <code>v3_focus</code> 실물 SO-101 테스트로 집게 낭비 해소와 오재시도 제거 효과를 확인한 뒤, 원거리 OOD(<code>R=0.35m</code>) 방어 강화를 위한 <strong>2단계 정렬 유지 배경 랜덤화(Aligned Background DR)</strong> 재수집 및 동일 구조의 <strong><code>DINOv2 (dinov2_vits14_reg)</code> 백본 교차 검증</strong>으로 확장할 예정이다.
+              <strong>다음 목표:</strong> 실물 우측 실패 건(<code>Ep #4, #5, #14</code>)에서 관측된 큰 <code>dJ1(+7.9°~+11.7°)</code> 직후 조기 하강 패턴을 보완하고, 정렬 유지 배경 랜덤화(Aligned Background DR) 및 동일 분리 게이트 구조의 <strong><code>DINOv2 (dinov2_vits14_reg)</code> 백본 교차 검증</strong>을 거쳐 다중 물체·복잡 조작 과제로 확장할 예정이다.
             </div>
           </div>
         </div>
@@ -1558,7 +1653,7 @@
       <section id="benchmarks">
         <div class="section-head">
           <div>
-            <h3>핵심 정량 벤치마크 대시보드 (6종 통제 비교 · SSM v1→v3_focus 진화 · 실물 4-pt)</h3>
+            <h3>핵심 정량 벤치마크 대시보드 (6종 통제 비교 · SSM v1→v3_focus_gated 진화 · 실물 검증)</h3>
             <p>동일 112개 에피소드(<code>episodes_112.txt</code>) 및 동일 18포인트 격자(<code>R=0.23/0.29/0.35m × θ=-45°~+30°</code>) 통제 비교</p>
           </div>
         </div>
@@ -1714,15 +1809,24 @@
           </table>
         </div>
 
-        <!-- SSM-ACT Evolution (v1 -> clean v2 -> v3_focus) -->
+        <!-- SSM-ACT Evolution (v1 -> clean v2 -> v3_focus -> v3_focus_gated) -->
         <div class="card" style="margin-bottom: 18px;">
-          <h4 style="margin: 0 0 8px; font-size: 15.5px;">무라벨 SSM-ACT 진화 비교 (<code>v1</code> 112ep → <code>clean v2</code> 180ep → <code>v3_focus</code> 131ep)</h4>
+          <h4 style="margin: 0 0 8px; font-size: 15.5px;">무라벨 SSM-ACT 진화 비교 (<code>v1</code> 112ep → <code>clean v2</code> 180ep → <code>v3_focus</code> → <code>v3_focus_gated</code>)</h4>
           <div class="legend">
             <span class="legend-item"><span class="dot" style="background:#3b82f6"></span>In-Domain 안착 (18-pt)</span>
             <span class="legend-item"><span class="dot" style="background:#10b981"></span>OOD 배경 파지 (18-pt)</span>
             <span class="legend-item"><span class="dot" style="background:#f59e0b"></span>OOD 배경 안착 (18-pt)</span>
           </div>
           <div class="chart-list">
+            <div class="chart-row">
+              <div class="chart-name">v3_focus_gated<span class="chart-sub">131ep · 분리 Gate [0.05, 0.20] · 7.57ms</span></div>
+              <div class="bars">
+                <div class="bar-track"><div class="bar-fill id" style="width:83.3%"></div></div>
+                <div class="bar-track"><div class="bar-fill ood-g" style="width:94.4%"></div></div>
+                <div class="bar-track"><div class="bar-fill ood-p" style="width:83.3%"></div></div>
+              </div>
+              <div class="chart-nums">ID 83.3% (16/18G)<br />OOD <strong>94.4% / 83.3%</strong></div>
+            </div>
             <div class="chart-row">
               <div class="chart-name">v3_focus (Stage 1)<span class="chart-sub">131ep 무재시도 · K=4+FiLM+SODA · 7.60ms</span></div>
               <div class="bars">
@@ -1791,7 +1895,7 @@
                 <td class="num">2/6G · 1/6P</td>
                 <td class="num good">7.39ms / 7.76ms</td>
               </tr>
-              <tr class="highlight">
+              <tr>
                 <td><code>v3_focus</code><br /><span style="font-size:11px; color:var(--text-subtle);">resnet18_sink_ssm_act_v3_focus</span></td>
                 <td>131ep 무재시도 · K=4, R=2<br />FiLM · SODA · σ=0.09</td>
                 <td class="num good">0.1382 / 0.0842</td>
@@ -1801,6 +1905,28 @@
                 <td class="num">13/18G · 11/18P<br /><span style="font-size:11px; color:var(--text-subtle);">5/4 · <strong>6/6</strong> · 2/1</span></td>
                 <td class="num">2/6G · 1/6P</td>
                 <td class="num">7.60ms / 7.97ms</td>
+              </tr>
+              <tr>
+                <td><code>v3_gated</code> <span class="pill danger" style="padding:1px 6px; font-size:10px;">Ablation</span><br /><span style="font-size:11px; color:var(--text-subtle);">Stage A 내부 게이트</span></td>
+                <td>131ep · Stage A 내 게이트<br />(배포 제외 · Sink 붕괴)</td>
+                <td class="num">0.1374 / 0.0863</td>
+                <td class="num bad">58.22% / 65.31%</td>
+                <td class="num bad">empty Fg2=0.67~0.87</td>
+                <td class="num">생략<br /><span style="font-size:11px; color:var(--text-subtle);">프로브 정지 재발</span></td>
+                <td class="num">생략</td>
+                <td class="num">생략</td>
+                <td class="num">—</td>
+              </tr>
+              <tr class="highlight">
+                <td><code>v3_focus_gated</code><br /><span style="font-size:11px; color:var(--text-subtle);">resnet18_sink_ssm_act_v3_focus_gated</span></td>
+                <td>131ep · 분리 Gate <code>[0.05,0.20]</code><br />SODA 4D 수정 · vis-gate 리셋</td>
+                <td class="num good">0.1382 / 0.0833</td>
+                <td class="num good">99.54% / 99.58%</td>
+                <td class="num good"><code>Fg2</code> 16.48px / +1.000</td>
+                <td class="num good">16/18G · 15/18P<br /><span style="font-size:11px; color:var(--text-subtle);">6/5 · 6/6 · 4/4</span></td>
+                <td class="num good">17/18G · 15/18P<br /><span style="font-size:11px; color:var(--text-subtle);">5/4 · <strong>6/6</strong> · <strong>6/5</strong></span></td>
+                <td class="num good">3/6G · 2/6P</td>
+                <td class="num good">7.57ms / 7.93ms</td>
               </tr>
             </tbody>
           </table>
@@ -1856,6 +1982,43 @@
                 <td class="num bad">grasp X (Re-grasp)</td>
                 <td class="num">4/4 · 3/4 · <span class="bad">0/4 (0.0%)</span></td>
                 <td>접근·파지·재파지 우수하나 <code>J1 -49.5°~-59.6°</code> (10° 부족) 조기 투하</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Real-World v3_focus vs v3_focus_gated Table -->
+        <div class="table-wrap" style="margin-top: 18px;">
+          <table>
+            <thead>
+              <tr>
+                <th>실물 검증 (12-23 vs 12-28)</th>
+                <th class="num">횟수</th>
+                <th class="num">상자 투하</th>
+                <th class="num">전체 완주</th>
+                <th class="num">연속 완주</th>
+                <th class="num">dt med/p95</th>
+                <th>핵심 관찰 &amp; 잔여 이슈</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>v3_focus</code><br /><span style="font-size:10.5px; color:var(--text-subtle);">2026-12-23<br /><code>safety_telemetry_20261223_233845.csv</code></span></td>
+                <td class="num">8 ep</td>
+                <td class="num bad">0/7 (0.0%)</td>
+                <td class="num bad">0/8 (0.0%)</td>
+                <td class="num">—</td>
+                <td class="num">12.3~13.8ms</td>
+                <td>상자 위 <code>maxJ2 -3.3°~+0.7°</code> 정지, 탐색 6건 미스 (유령 좌표 <code>73~95%</code>)</td>
+              </tr>
+              <tr class="highlight">
+                <td><code>v3_focus_gated</code><br /><span style="font-size:10.5px; color:var(--text-subtle);">2026-12-28<br /><code>safety_telemetry_20261228_204641.csv</code></span></td>
+                <td class="num">28 ep</td>
+                <td class="num good">21/21 (100.0%)</td>
+                <td class="num good">21/28 (75.0%)</td>
+                <td class="num good">Ep15~28:<br />14/14</td>
+                <td class="num good">13.4 / 16.7ms</td>
+                <td>트립 <code>0</code>건 (온도 글리치 <code>69</code>건 디바운스), 우측 <code>dJ1=+7.9°~+11.7°</code> 미스 <code>3</code>건(<code>Ep #4,#5,#14</code>)</td>
               </tr>
             </tbody>
           </table>
@@ -2326,6 +2489,54 @@
               </div>
             </div>
           </details>
+
+          <!-- Phase 5-G -->
+          <details class="phase-card" id="phase-5-g" data-group="p5" open>
+            <summary>
+              <div class="phase-title-wrap">
+                <span class="pill success">Phase 5-G</span>
+                <span class="phase-title">Confidence Gate 분리 적용(<code>v3_focus_gated</code>) &amp; 실물 SO-101 28회 검증</span>
+              </div>
+              <span class="phase-meta">2026-12-23 – 12-28 · OOD 17/18 · 실물 투하 21/21 (14연속)</span>
+            </summary>
+            <div class="phase-body">
+              <div class="report-links">
+                <a class="report-link" href="https://github.com/shouttt1320/DualCamSO101_Sim_to_real_Project/blob/main/docs/notion/phase5_v3_focus_gated_confidence_gate_report.md" target="_blank" rel="noopener">상세 보고서: phase5_v3_focus_gated_confidence_gate_report.md ↗</a>
+              </div>
+              <div class="callout success" style="margin-top: 12px;">
+                <strong>핵심 성과 (<code>v3_focus_gated</code>):</strong> 꺼진 핀(<code>conf&lt;0.05</code>) 유령 좌표 누수 왜곡을 <code>3.6°/9.1°(max 26.3°) → <strong>0.0000°</strong></code>로 제거하고 <code>Background Sink</code> <code>99.54%/99.58%</code>를 보존. <strong>OOD <code>17/18 (94.4%) G · 15/18 (83.3%) P</code></strong>(<code>R=0.35m 6/6G·5/6P</code>)와 실물 SO-101 상자 투하 <strong><code>21/21 (100.0%)</code> · <code>Ep #15~#28</code> <code>14/14</code> 연속 완주</strong>를 달성했다.
+              </div>
+              <div class="star-grid">
+                <div class="star-box">
+                  <h5>원인 규명 (2026-12-23 실물 8회)</h5>
+                  <ul>
+                    <li><code>v3_focus</code> 실물: 상자 투하 <code>0/7</code> 정지(<code>Ep #2</code> 540스텝 고착) · 탐색 6건 미스</li>
+                    <li>꺼진 핀(<code>conf&lt;0.05</code>)의 비영 좌표 누수: <code>t_open 73.3%</code>, 상자 <code>75%</code>, <code>+60..80 &gt;95%</code> (<code>v1/v2 0.0%</code>)</li>
+                    <li>반사실 리플레이: 원본 정지(<code>-3.7°/+17.2°</code>) vs <code>conf&lt;0.1→0</code> 마스킹 즉시 투하(<code>+11.0°/+70.1°</code>)</li>
+                  </ul>
+                </div>
+                <div class="star-box">
+                  <h5>v3_gated 실패 교훈 &amp; 분리 해법</h5>
+                  <ul>
+                    <li><code>v3_gated</code>(Stage A 내 게이트): <code>∂L1/∂conf</code>가 희소성을 압도해 Sink <code>99.54%→58.22%</code> 붕괴 · 프로브 정지 재발</li>
+                    <li><strong><code>v3_focus_gated</code>:</strong> Stage A 비게이트 유지 + Extract 이후 <code>Confidence Gate [0.05, 0.20]</code>(<code>exact-zero</code>, <code>diff 3e-8</code>, <code>all-4-OFF 35.1%</code>)</li>
+                    <li><code>compute_soda_consistency_loss</code> 3D/4D 버그 수정 · <code>--vis-gate</code> 해제 시 <code>TemporalEnsembler.reset()</code></li>
+                  </ul>
+                </div>
+                <div class="star-box">
+                  <h5>시뮬 · 실물 검증 &amp; 잔여 과제</h5>
+                  <ul>
+                    <li>ID <code>16/18G·15/18P</code> · <strong>OOD <code>17/18G·15/18P</code></strong> · <strong>Far38 <code>3/6G·2/6P</code></strong> · 추론 <code>7.57~7.62ms</code></li>
+                    <li>실물 28회(<code>safety_telemetry_20261228_204641.csv</code>): 투하 <code>21/21</code>, <code>Ep #15~#28 14/14</code>, <code>dt 13.4ms</code>, 트립 <code>0</code></li>
+                    <li>잔여 이슈: 우측 <code>dJ1=+7.9°~+11.7°</code> 직후 조기 진입 미스 <code>3</code>건(<code>Ep #4,#5,#14</code>) → 스윕 안정화 보강 예정</li>
+                  </ul>
+                </div>
+              </div>
+              <div class="source-links">
+                <span>근거 파일: <code>docs/notion/phase5_v3_focus_gated_confidence_gate_report.md</code> · <code>logs/train_v3_focus_gated_20261224.log</code> · <code>logs/eval_v3_focus_gated_{id,ood,far38}.log</code> · <code>safety_telemetry_20261228_204641.csv</code></span>
+              </div>
+            </div>
+          </details>
         </div>
       </section>
 
@@ -2333,7 +2544,7 @@
       <section id="troubleshooting">
         <div class="section-head">
           <div>
-            <h3>핵심 트러블슈팅 아카이브 9선</h3>
+            <h3>핵심 트러블슈팅 아카이브 10선</h3>
             <p>이력서 · 기술 면접에서 바로 꺼내 쓸 수 있는 문제 → 원인 → 해결 → 수치 요약</p>
           </div>
         </div>
@@ -2382,6 +2593,11 @@
             <span class="ts-num">CASE 09 · PHASE 5-F</span>
             <h4>파란 집게 핀 낭비 해소 &amp; 병목 집중화</h4>
             <p><strong>원인:</strong> Stage A <code>drop_q=20%</code>가 팔 위치를 지워 <code>Fg0</code>를 파란 집게에 고정 + 고정 배경 텍스처.<br /><strong>해결:</strong> <code>drop_q=0+σ=0.09</code> · <code>K=4</code> 가중 <code>div</code>+희소성 · <code>qpos FiLM</code> · <code>SODA</code> → 빈 책상 <strong>Sink 99.54%/99.58%</strong>, ID <strong>16/18 (88.9%)</strong>.</p>
+          </div>
+          <div class="ts-card">
+            <span class="ts-num">CASE 10 · PHASE 5-G</span>
+            <h4>꺼진 핀 유령 좌표 누수 &amp; Stage A Sink 붕괴 해소</h4>
+            <p><strong>원인:</strong> <code>conf&lt;0.05</code> 핀의 비영 좌표(<code>73~95%</code>) 누수로 실물 상자 정지(<code>0/7</code>). Stage A 내 게이트(<code>v3_gated</code>)는 Sink를 <code>58.2%</code>로 붕괴시킴.<br /><strong>해결:</strong> Stage A 비게이트 보존 + Extract 이후 <code>Gate [0.05, 0.20]</code> 분리 · <code>vis-gate</code> 앙상블 리셋 → 왜곡 <strong>0.0000°</strong>, OOD <strong>17/18</strong>, 실물 투하 <strong>21/21 (14연속)</strong>.</p>
           </div>
         </div>
       </section>
@@ -2439,6 +2655,10 @@
                 <td><strong>SODA 일관성 손실 &amp; conf 희소성</strong></td>
                 <td>동일 기하 <code>affine</code>을 공유한 약증강(<code>View A</code>)과 강교란(<code>View B</code>: 색조·저주파 배경 오버레이·노이즈·방해 패치)의 핀 좌표를 묶어 배경 변화에 흔들리는 특징을 제거하는 정규화. 여기에 <code>conf</code> 평균 벌점(<code>λ_sp</code>)과 <code>conf_i·conf_j</code> 가중 <code>div_loss</code>를 더해 잉여 핀을 휴면 상태로 끈다(참고: <code>SODA</code> / <code>IB-BC arXiv:2502.02853</code>).</td>
               </tr>
+              <tr>
+                <td><strong>Confidence Gate &amp; 유령 좌표(Ghost Coordinates)</strong></td>
+                <td><code>conf</code>가 임계치(<code>0.05</code>) 미만으로 사실상 꺼진 핀이 비영 <code>(u, v, spread)</code> 노이즈를 정책에 흘리는 현상이 유령 좌표 누수다. <code>Stage A</code> 표현 학습은 비게이트로 두어 <code>Background Sink</code>를 보존하고, Extract 이후에만 선형 램프 게이트 <code>[0.05, 0.20]</code>를 곱해 <code>conf≤0.05</code> 시 4차원 전체를 정확히 <code>0</code>으로 차단한다.</td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -2446,7 +2666,7 @@
 
       <footer>
         <span>SO-101 DualCam Sim-to-Real Archive · Built from verified logs &amp; local Notion reports (<code>docs/notion/*.md</code>, <code>docs/CAREER_HIGHLIGHTS.md</code>)</span>
-        <span>Last consolidated: 2026-12-23</span>
+        <span>Last consolidated: 2026-12-28</span>
       </footer>
     </main>
   </div>
