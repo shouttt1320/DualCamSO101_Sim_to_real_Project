@@ -26,12 +26,12 @@
         "joint_3": {
             "name": "3번 Elbow (팔꿈치)",
             "leader_zero": 2173,
-            "follower_zero": 1553,
+            "follower_zero": 983,
             "direction": 1,
-            "min": 538,
-            "max": 2602,
-            "follower_min": 538,
-            "follower_max": 2602
+            "min": 107,
+            "max": 2073,
+            "follower_min": 107,
+            "follower_max": 2073
         },
         "joint_4": {
             "name": "4번 Wrist Pitch (손목 상하)",
