@@ -76,6 +76,11 @@ def inspect_dataset(data_dir: str, out_dir: str, max_montage: int = 20):
                 theta_deg = float(np.degrees(np.arctan2(y_m, x_m))) if np.isfinite(x_m) else np.nan
                 search_trig = bool(root.attrs.get("search_triggered", False))
                 stereo_err = float(root.attrs.get("stereo_error_mm", np.nan))
+                retry_cnt = int(root.attrs.get("retry_count", 0))
+                int_miss = bool(root.attrs.get("intentional_miss", False))
+                app_jitter = float(root.attrs.get("approach_jitter_mm", np.nan))
+                t_final_grasp = int(root.attrs.get("t_final_grasp_done", -1))
+                t_place_start = int(root.attrs.get("t_place_start", -1))
 
                 # 관측 프레임 (t=25 부근이 OBSERVATION_POSE로 테이블/큐브/방해물이 잘 보임)
                 obs_idx = min(25, T - 1)
@@ -84,15 +89,40 @@ def inspect_dataset(data_dir: str, out_dir: str, max_montage: int = 20):
                 if bright_mean < 15.0 or bright_mean > 245.0:
                     warnings.append(f"{fname}: abnormal brightness ({bright_mean:.1f})")
 
-                # 그리퍼 물리 사이클 검사 (deg): No-Cube가 아닌 경우에만 후반부 개방 확인
+                # 그리퍼 물리 사이클 및 파지 자세(수직 꽂기 여부) 검사 (deg): No-Cube가 아닌 경우에만 확인
+                max_pick_j4 = np.nan
+                max_pick_pitch = np.nan
                 if not is_no_cube:
-                    grip_deg = np.degrees(qpos[:, 5])
+                    qpos_deg = np.degrees(qpos)
+                    act_deg = np.degrees(act)
+                    grip_deg = qpos_deg[:, 5]
                     min_grip = float(np.min(grip_deg))
-                    max_grip_late = float(np.max(grip_deg[len(grip_deg) // 2 :]))
+                    check_start = max(0, min(t_place_start, T - 1)) if t_place_start >= 0 else (len(grip_deg) // 2)
+                    max_grip_late = float(np.max(grip_deg[check_start:]))
                     if min_grip >= 25.0:
                         warnings.append(f"{fname}: gripper never closed firmly (min={min_grip:.1f}°)")
                     if max_grip_late <= 45.0:
                         warnings.append(f"{fname}: gripper never opened in place phase (max_late={max_grip_late:.1f}°)")
+                    if (t_final_grasp >= 0 or t_place_start >= 0) and not (0 <= t_final_grasp < t_place_start <= T):
+                        warnings.append(f"{fname}: invalid phase order (final_grasp={t_final_grasp}, place={t_place_start}, T={T})")
+
+                    open_idx = np.where(act_deg[:, 5] > 20.0)[0]
+                    if len(open_idx) > 0:
+                        if t_place_start > 0:
+                            pick_idx = open_idx[open_idx < t_place_start]
+                        else:
+                            splits = np.where(np.diff(open_idx) > 10)[0] + 1
+                            blocks = np.split(open_idx, splits)
+                            pick_idx = np.concatenate(blocks[:-1]) if len(blocks) >= 2 else open_idx
+                        sel = pick_idx[qpos_deg[pick_idx, 4] >= 85.0]
+                        if len(sel) > 0:
+                            max_pick_j4 = float(np.max(qpos_deg[sel, 3]))
+                            max_pick_pitch = float(np.max(qpos_deg[sel, 1] + qpos_deg[sel, 2] + qpos_deg[sel, 3]))
+                            if max_pick_j4 > 15.0 or max_pick_pitch > 45.0:
+                                warnings.append(
+                                    f"{fname}: vertical-plunge pick posture "
+                                    f"(max J4={max_pick_j4:+.1f}°, max J2+J3+J4={max_pick_pitch:+.1f}°)"
+                                )
 
                 if (not is_no_cube) and np.isfinite(stereo_err) and stereo_err > 20.0:
                     warnings.append(f"{fname}: high stereo error ({stereo_err:.1f}mm)")
@@ -111,6 +141,11 @@ def inspect_dataset(data_dir: str, out_dir: str, max_montage: int = 20):
                         "stereo_err": stereo_err,
                         "bright_mean": bright_mean,
                         "obs_idx": obs_idx,
+                        "retry_count": retry_cnt,
+                        "intentional_miss": int_miss,
+                        "approach_jitter_mm": app_jitter,
+                        "max_pick_j4": max_pick_j4,
+                        "max_pick_pitch": max_pick_pitch,
                     }
                 )
         except Exception as e:
@@ -160,6 +195,41 @@ def inspect_dataset(data_dir: str, out_dir: str, max_montage: int = 20):
             cnt = int(np.sum((thetas[valid_xy] >= lo) & (thetas[valid_xy] < hi)))
             bin_strs.append(f"[{lo:+d}°,{hi:+d}°): {cnt}")
         print("  • Angle Bins:        " + " | ".join(bin_strs))
+
+        # 4x3 (R x Theta) 셀별 분포 리포트
+        r_max_disp = max(0.40, float(np.ceil(rs[valid_xy].max() * 20.0) / 20.0))
+        r_edges = np.linspace(0.20, r_max_disp, 5)
+        th_grid = [(-52.0, -18.0), (-18.0, 18.0), (18.0, 45.0)]
+        print("\n[4x3 (R x Theta) Grid Counts]")
+        for ri in range(4):
+            rlo, rhi = float(r_edges[ri]), float(r_edges[ri + 1])
+            parts = []
+            for tlo, thi in th_grid:
+                mask = valid_xy & (rs >= rlo) & (rs <= rhi if ri == 3 else rs < rhi) & (thetas >= tlo) & (thetas <= thi if thi == 45.0 else thetas < thi)
+                parts.append(f"Th[{tlo:+.0f},{thi:+.0f}):{int(mask.sum()):2d}")
+            print(f"  R[{rlo:.2f},{rhi:.2f}): " + " | ".join(parts))
+
+        retries = np.array([r["retry_count"] for r in records])[valid_xy]
+        int_misses = np.array([r["intentional_miss"] for r in records])[valid_xy]
+        jitters = np.array([r["approach_jitter_mm"] for r in records])[valid_xy]
+        print("\n[Retry & Approach Jitter Stats]")
+        print(f"  • Retry Episodes:    {int((retries > 0).sum())} / {n_valid} ({(retries > 0).mean()*100:.1f}%) | total retries={int(retries.sum())}")
+        print(f"  • Intentional Miss:  {int(int_misses.sum())} / {n_valid} ({int_misses.mean()*100:.1f}%)")
+        if np.isfinite(jitters).any():
+            vj = jitters[np.isfinite(jitters)]
+            print(f"  • Hover Jitter (mm): min={vj.min():.1f}, mean={vj.mean():.1f}, max={vj.max():.1f}")
+
+        pick_j4s = np.array([r["max_pick_j4"] for r in records])[valid_xy]
+        pick_pitches = np.array([r["max_pick_pitch"] for r in records])[valid_xy]
+        vp_mask = np.isfinite(pick_j4s) & np.isfinite(pick_pitches)
+        if vp_mask.any():
+            n_vp = int(np.sum((pick_j4s[vp_mask] > 15.0) | (pick_pitches[vp_mask] > 45.0)))
+            print("\n[Pick Posture Check (J5 >= 85°)]")
+            print(
+                f"  • Vertical-Plunge Eps: {n_vp} / {int(vp_mask.sum())} | "
+                f"max J4={np.max(pick_j4s[vp_mask]):+.1f}° | "
+                f"max Pitch (J2+J3+J4)={np.max(pick_pitches[vp_mask]):+.1f}°"
+            )
 
     print(f"\n[Warnings ({len(warnings)})]")
     if warnings:

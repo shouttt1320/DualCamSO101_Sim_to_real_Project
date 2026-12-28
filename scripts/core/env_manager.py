@@ -83,6 +83,10 @@ class EnvironmentManager:
             from real_room_builder import RealWallRoomBuilder
             self.room_builder = RealWallRoomBuilder(stage=self.stage, cfg=self.cfg)
             self.room_builder.build_all(self.box_prim, cube_prim_path=self.cfg["cube_prim"])
+        elif self.cfg.get("room_mode") == "ood_bg_test":
+            from ood_room_builder import OODBackgroundRoomBuilder
+            self.room_builder = OODBackgroundRoomBuilder(stage=self.stage, cfg=self.cfg)
+            self.room_builder.build_all(self.box_prim, cube_prim_path=self.cfg["cube_prim"])
         else:
             # 실물 타깃 상자 규격(검은색, 9.6 x 8.3 x 4.4 cm) 항상 적용
             self._configure_real_target_box()
