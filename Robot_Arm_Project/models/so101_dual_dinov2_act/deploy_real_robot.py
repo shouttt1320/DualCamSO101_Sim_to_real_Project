@@ -30,9 +30,11 @@ except ImportError:
 
 from so101_dual_dinov2_act.config import (
     BACKBONE,
+    CAMERA_FPS,
     CAMERA_NAMES,
     CHUNK_SIZE,
     CKPT_DIR,
+    CONTROL_FPS,
     DEC_LAYERS,
     DIM_FEEDFORWARD,
     ENC_LAYERS,
@@ -44,8 +46,12 @@ from so101_dual_dinov2_act.config import (
     STATE_DIM,
     TEMPORAL_AGG_M,
 )
-from so101_dual_dinov2_act.models import build_act_model
+from so101_dual_dinov2_act.models import build_act_model, get_backbone_input_spec
 from so101_dual_dinov2_act.models.backbone import build_backbone
+from so101_dual_dinov2_act.models.spatial_softmax_act import (
+    SpatialSoftmaxBottleneck,
+    extract_frozen_backbone_maps,
+)
 from so101_dual_dinov2_act.models.state_act import StateACTPolicy
 from so101_dual_dinov2_act.train_heatmap import compute_cube_state_from_heatmap, make_grid
 from so101_dual_dinov2_act.train_state_act import mask_cube_state
@@ -63,6 +69,30 @@ def raw_to_rad(raw_val: int, zero_pos: int = 2048, direction: int = 1) -> float:
 def rad_to_raw(rad_val: float, zero_pos: int = 2048, direction: int = 1) -> int:
     dir_sign = -1 if direction < 0 else 1
     return int(round(float(zero_pos) + rad_val * dir_sign * (4096.0 / (2.0 * np.pi))))
+
+
+def compute_hsv_cube_state(bgr: Optional[np.ndarray], min_pixels: int = 40) -> np.ndarray:
+    """단일 BGR 프레임에서 HSV 빨간 큐브 [p_vis, u, v, area] 추출."""
+    if bgr is None or bgr.size == 0:
+        return np.zeros(4, dtype=np.float32)
+    h, w = bgr.shape[:2]
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    m1 = cv2.inRange(hsv, np.array([0, 90, 50]), np.array([12, 255, 255]))
+    m2 = cv2.inRange(hsv, np.array([165, 90, 50]), np.array([180, 255, 255]))
+    mask = cv2.bitwise_or(m1, m2)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    ys, xs = np.nonzero(mask)
+    if len(xs) < min_pixels:
+        return np.zeros(4, dtype=np.float32)
+    u = float(np.clip((float(xs.mean()) / float(w)) * 2.0 - 1.0, -1.0, 1.0))
+    v = float(np.clip((float(ys.mean()) / float(h)) * 2.0 - 1.0, -1.0, 1.0))
+    mask_bool = mask > 0
+    if (h % 15) == 0 and (w % 20) == 0:
+        pgrid = mask_bool.reshape(15, h // 15, 20, w // 20).mean(axis=(1, 3))
+        area = float((pgrid >= (3.0 / 196.0)).mean())
+    else:
+        area = float(mask_bool.mean())
+    return np.array([1.0, u, v, area], dtype=np.float32)
 
 
 OBSERVATION_POSE_RAD = np.array(
@@ -185,17 +215,19 @@ class TemporalEnsembler:
     def reset(self) -> None:
         self.history.clear()
 
-    def update(self, t: int, action_chunk: torch.Tensor) -> np.ndarray:
-        chunk_cpu = action_chunk[: self.effective_chunk].detach().cpu().clone()
-        self.history.append((int(t), chunk_cpu))
+    def update(self, t: int, action_chunk: Optional[torch.Tensor] = None) -> np.ndarray:
+        if action_chunk is not None:
+            chunk_cpu = action_chunk[: self.effective_chunk].detach().cpu().clone()
+            self.history.append((int(t), chunk_cpu))
         candidates = []
+        offsets = []
         for t_issue, chunk in self.history:
             offset = int(t) - t_issue
             if 0 <= offset < chunk.shape[0]:
                 candidates.append(chunk[offset])
+                offsets.append(offset)
         stacked = torch.stack(candidates, dim=0)
-        k = stacked.shape[0]
-        w = self.weights[:k]
+        w = self.weights[torch.tensor(offsets, dtype=torch.long)]
         w = w / w.sum()
         return (stacked * w.unsqueeze(-1)).sum(dim=0).numpy()
 
@@ -220,6 +252,8 @@ class SafetyConfig:
     stall_time_s: float = 0.20
     stall_min_frames: int = 2
     max_temp_c: int = 65
+    over_temp_time_s: float = 0.20
+    over_temp_min_frames: int = 3
     comm_fail_time_s: float = 0.15
     comm_fail_min_frames: int = 3
     voltage_sag_ratio: float = 0.78
@@ -248,6 +282,8 @@ class SafetyMonitor:
         self.comm_fail_time_s: Dict[int, float] = {i: 0.0 for i in range(1, 7)}
         self.voltage_sag_frames: Dict[int, int] = {i: 0 for i in range(1, 7)}
         self.voltage_sag_time_s: Dict[int, float] = {i: 0.0 for i in range(1, 7)}
+        self.over_temp_frames: Dict[int, int] = {i: 0 for i in range(1, 7)}
+        self.over_temp_time_s: Dict[int, float] = {i: 0.0 for i in range(1, 7)}
         self._warned_angle_limit: set = set()
         self.tripped: bool = False
         self.trip_info: Optional[Dict] = None
@@ -393,15 +429,24 @@ class SafetyMonitor:
                 )
 
             if temp >= self.cfg.max_temp_c:
-                return self._trip(
-                    "OVER_TEMP",
-                    i,
-                    f"J{i} 과열 감지 ({temp}°C >= {self.cfg.max_temp_c}°C)",
-                    statuses,
-                    prev_sent_raw,
-                    joints_cfg,
-                    follow_err_deg,
-                )
+                self.over_temp_frames[i] += 1
+                self.over_temp_time_s[i] += step_dt
+                if (
+                    self.over_temp_frames[i] >= self.cfg.over_temp_min_frames
+                    and self.over_temp_time_s[i] >= self.cfg.over_temp_time_s
+                ):
+                    return self._trip(
+                        "OVER_TEMP",
+                        i,
+                        f"J{i} 과열 감지 ({temp}°C >= {self.cfg.max_temp_c}°C, {self.over_temp_frames[i]}프레임/{self.over_temp_time_s[i]:.2f}s 연속)",
+                        statuses,
+                        prev_sent_raw,
+                        joints_cfg,
+                        follow_err_deg,
+                    )
+            else:
+                self.over_temp_frames[i] = 0
+                self.over_temp_time_s[i] = 0.0
 
             # 브라운아웃/전원 강하 감시 (H2)
             sag_hit = volt > 0.0 and (
@@ -541,7 +586,9 @@ class RealRobotDeployer:
         left_cam_id: int = 2,
         right_cam_id: int = 0,
         focus: int = FIXED_FOCUS_VALUE,
-        fps: int = 30,
+        fps: int = CONTROL_FPS,
+        inference_interval: int = 2,
+        camera_fps: int = CAMERA_FPS,
         temporal_agg: bool = True,
         effective_chunk: int = None,
         show_preview: bool = True,
@@ -550,12 +597,16 @@ class RealRobotDeployer:
         use_vis_gate: bool = False,
         vis_gate_thr: float = 0.5,
         use_state_act: bool = False,
+        use_ssm_act: bool = False,
+        perception: str = "dinov2",
         safety_cfg: Optional[SafetyConfig] = None,
         telemetry_log_path: Optional[str] = None,
         unsafe_full_torque: bool = False,
     ):
-        self.fps = fps
-        self.dt = 1.0 / fps
+        self.fps = max(1, int(fps))
+        self.dt = 1.0 / self.fps
+        self.inference_interval = max(1, int(inference_interval))
+        self.camera_fps = max(1, int(camera_fps))
         self.temporal_agg = temporal_agg
         self.effective_chunk = effective_chunk if effective_chunk is not None else CHUNK_SIZE
         if self.effective_chunk > CHUNK_SIZE:
@@ -565,7 +616,9 @@ class RealRobotDeployer:
         self.max_step_deg = max_step_deg
         self.use_vis_gate = bool(use_vis_gate)
         self.vis_gate_thr = float(vis_gate_thr)
-        self.use_state_act = bool(use_state_act)
+        self.use_ssm_act = bool(use_ssm_act)
+        self.use_state_act = bool(use_state_act) and (not self.use_ssm_act)
+        self.perception = str(perception).lower()
         self.safety_cfg = safety_cfg if safety_cfg is not None else SafetyConfig()
         self.unsafe_full_torque = bool(unsafe_full_torque)
         self.safety_monitor = SafetyMonitor(self.safety_cfg)
@@ -622,25 +675,99 @@ class RealRobotDeployer:
         self.hm_beta = 20.0
         self.hm_gx = None
         self.hm_gy = None
+        self.ssm_backbone = None
+        self.ssm_bottleneck = None
+        self.ssm_state_dim = 14
+        self.ssm_num_keypoints = 2
+        self.ssm_num_sink = 2
+        self.ssm_use_qpos_film = False
+        self.ssm_conf_gate_min = 0.0
+        self.ssm_conf_gate_max = 0.0
+        self.ssm_film_qpos_mean = None
+        self.ssm_film_qpos_std = None
         self.history_len = int(self.stats.get("history_len", 4))
         self.vis_thresh = float(self.stats.get("vis_thresh", 0.45))
+        self.ckpt_backbone = BACKBONE
+        self.ckpt_img_size = tuple(IMAGE_SIZE)
+        self.ckpt_use_cube_aux = True
 
-        if self.use_state_act:
+        if self.use_ssm_act:
+            ssm_path = os.path.join(ckpt_dir, "ssm_act_best.pth" if ckpt_name == "policy_best.pth" else ckpt_name)
+            if not os.path.exists(ssm_path):
+                raise FileNotFoundError(f"{ssm_path} SSM-ACT 가중치가 없습니다.")
+            ssm_ckpt = torch.load(ssm_path, map_location=self.device, weights_only=False)
+            ckpt_backbone = ssm_ckpt["backbone_name"]
+            ckpt_img_size = tuple(ssm_ckpt["image_size"])
+            self.ckpt_backbone = ckpt_backbone
+            self.ckpt_img_size = ckpt_img_size
+            self.ssm_num_keypoints = int(ssm_ckpt["num_keypoints"])
+            self.ssm_num_sink = int(ssm_ckpt["num_sink"])
+            self.ssm_use_qpos_film = bool(ssm_ckpt.get("use_qpos_film", False))
+            film_hidden = int(ssm_ckpt.get("film_hidden", 64))
+            self.ssm_conf_gate_min = float(ssm_ckpt.get("conf_gate_min", 0.0))
+            self.ssm_conf_gate_max = float(ssm_ckpt.get("conf_gate_max", 0.0))
+            fqm = ssm_ckpt.get("film_qpos_mean")
+            fqs = ssm_ckpt.get("film_qpos_std")
+            self.ssm_film_qpos_mean = torch.from_numpy(np.array(fqm, dtype=np.float32)) if fqm is not None else self.qpos_mean.clone()
+            self.ssm_film_qpos_std = torch.from_numpy(np.array(fqs, dtype=np.float32)) if fqs is not None else self.qpos_std.clone()
+            self.ssm_state_dim = int(ssm_ckpt["state_dim"])
+            actual_chunk = int(ssm_ckpt.get("chunk_size", CHUNK_SIZE))
+            self.history_len = int(ssm_ckpt.get("history_len", self.history_len))
+
+            self.ssm_backbone = build_backbone(backbone_name=ckpt_backbone, hidden_dim=512, train_backbone=False).to(self.device)
+            self.ssm_backbone.eval()
+            self.ssm_bottleneck = SpatialSoftmaxBottleneck(
+                self.ssm_backbone.num_channels,
+                num_keypoints=self.ssm_num_keypoints,
+                num_sink=self.ssm_num_sink,
+                use_qpos_film=self.ssm_use_qpos_film,
+                state_dim=STATE_DIM,
+                film_hidden=film_hidden,
+                conf_gate_min=self.ssm_conf_gate_min,
+                conf_gate_max=self.ssm_conf_gate_max,
+            ).to(self.device)
+            self.ssm_bottleneck.load_state_dict(ssm_ckpt["bottleneck_state_dict"])
+            self.ssm_bottleneck.eval()
+
+            self.model = StateACTPolicy(
+                state_dim=self.ssm_state_dim, action_dim=STATE_DIM, history_len=self.history_len, chunk_size=actual_chunk
+            ).to(self.device)
+            self.model.load_state_dict(ssm_ckpt["policy_state_dict"])
+            self.model.eval()
+            print(
+                f"✅ [Label-Free SSM-ACT] {ckpt_backbone} (K={self.ssm_num_keypoints}, Sink={self.ssm_num_sink}, "
+                f"FiLM={self.ssm_use_qpos_film}, gate=[{self.ssm_conf_gate_min:.2f},{self.ssm_conf_gate_max:.2f}], "
+                f"{self.ssm_state_dim}-D, {ckpt_img_size[0]}x{ckpt_img_size[1]}) 로드 완료 ➔ {ssm_path}"
+            )
+        elif self.use_state_act:
             hm_path = os.path.join(ckpt_dir, "heatmap_head_best.pth")
             sa_path = os.path.join(ckpt_dir, "state_act_best.pth" if ckpt_name == "policy_best.pth" else ckpt_name)
-            if not os.path.exists(hm_path):
-                raise FileNotFoundError(f"{hm_path} 히트맵 헤드 가중치가 없습니다.")
             if not os.path.exists(sa_path):
                 raise FileNotFoundError(f"{sa_path} State-ACT 가중치가 없습니다.")
 
-            hm_ckpt = torch.load(hm_path, map_location=self.device, weights_only=False)
-            ckpt_backbone = hm_ckpt.get("backbone_name", "dinov2_vits14_reg")
-            self.hm_beta = float(hm_ckpt.get("beta", 20.0))
-            self.hm_backbone = build_backbone(backbone_name=ckpt_backbone, hidden_dim=512, train_backbone=False).to(self.device)
-            self.hm_backbone.eval()
-            self.hm_head = torch.nn.Conv2d(self.hm_backbone.num_channels, 1, kernel_size=1).to(self.device)
-            self.hm_head.load_state_dict(hm_ckpt["model_state_dict"])
-            self.hm_head.eval()
+            if self.perception != "hsv":
+                if not os.path.exists(hm_path):
+                    raise FileNotFoundError(f"{hm_path} 히트맵 헤드 가중치가 없습니다.")
+                hm_ckpt = torch.load(hm_path, map_location=self.device, weights_only=False)
+                hm_sd = (hm_ckpt.get("model_state_dict") or hm_ckpt.get("head_state_dict") or hm_ckpt) if isinstance(hm_ckpt, dict) else hm_ckpt
+                ckpt_backbone = hm_ckpt.get("backbone_name", "dinov2_vits14_reg") if isinstance(hm_ckpt, dict) else "dinov2_vits14_reg"
+                ckpt_img_size = tuple(hm_ckpt.get("image_size", get_backbone_input_spec(ckpt_backbone)[0])) if isinstance(hm_ckpt, dict) else get_backbone_input_spec(ckpt_backbone)[0]
+                self.ckpt_backbone = ckpt_backbone
+                self.ckpt_img_size = ckpt_img_size
+                self.hm_beta = float(hm_ckpt.get("beta", 20.0)) if isinstance(hm_ckpt, dict) else 20.0
+                self.hm_backbone = build_backbone(backbone_name=ckpt_backbone, hidden_dim=512, train_backbone=False).to(self.device)
+                self.hm_backbone.eval()
+                self.hm_head = torch.nn.Conv2d(self.hm_backbone.num_channels, 1, kernel_size=1).to(self.device)
+                if "cube_heatmap_head.weight" in hm_sd:
+                    self.hm_head.load_state_dict({"weight": hm_sd["cube_heatmap_head.weight"], "bias": hm_sd["cube_heatmap_head.bias"]})
+                else:
+                    self.hm_head.load_state_dict(hm_sd)
+                self.hm_head.eval()
+                perc_desc = f"히트맵({ckpt_backbone}, {ckpt_img_size[0]}x{ckpt_img_size[1]})"
+            else:
+                self.ckpt_backbone = "hsv"
+                self.ckpt_img_size = tuple(IMAGE_SIZE)
+                perc_desc = "HSV Oracle"
 
             sa_ckpt = torch.load(sa_path, map_location=self.device, weights_only=False)
             actual_chunk = int(sa_ckpt.get("chunk_size", CHUNK_SIZE))
@@ -651,7 +778,7 @@ class RealRobotDeployer:
             ).to(self.device)
             self.model.load_state_dict(sa_ckpt["model_state_dict"])
             self.model.eval()
-            print(f"✅ [Stage 4 State-ACT] 히트맵({ckpt_backbone}) + 14-D State-ACT 로드 완료 ➔ {sa_path}")
+            print(f"✅ [Stage 4 State-ACT] {perc_desc} + 14-D State-ACT 로드 완료 ➔ {sa_path}")
         else:
             ckpt_path = os.path.join(ckpt_dir, ckpt_name)
             if not os.path.exists(ckpt_path):
@@ -661,8 +788,13 @@ class RealRobotDeployer:
                 checkpoint = torch.load(ckpt_path, map_location=self.device, weights_only=False)
             except TypeError:
                 checkpoint = torch.load(ckpt_path, map_location=self.device)
-            state_dict = checkpoint["model_state_dict"] if "model_state_dict" in checkpoint else checkpoint
-            ckpt_backbone = checkpoint.get("backbone_name", "dinov2_vits14") if isinstance(checkpoint, dict) else "dinov2_vits14"
+            state_dict = checkpoint["model_state_dict"] if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint else checkpoint
+            ckpt_backbone = checkpoint.get("backbone_name", self.stats.get("backbone_name", "dinov2_vits14")) if isinstance(checkpoint, dict) else "dinov2_vits14"
+            ckpt_img_size = tuple(checkpoint.get("image_size", self.stats.get("image_size", get_backbone_input_spec(ckpt_backbone)[0]))) if isinstance(checkpoint, dict) else get_backbone_input_spec(ckpt_backbone)[0]
+            ckpt_use_cube_aux = checkpoint.get("use_cube_aux", "cube_heatmap_head.weight" in state_dict) if isinstance(checkpoint, dict) else ("cube_heatmap_head.weight" in state_dict)
+            self.ckpt_backbone = ckpt_backbone
+            self.ckpt_img_size = ckpt_img_size
+            self.ckpt_use_cube_aux = bool(ckpt_use_cube_aux)
             actual_chunk = state_dict["query_embed.weight"].shape[0] if "query_embed.weight" in state_dict else CHUNK_SIZE
 
             self.model = build_act_model(
@@ -677,15 +809,17 @@ class RealRobotDeployer:
                 nheads=NHEADS,
                 latent_dim=LATENT_DIM,
                 train_backbone=False,
+                use_cube_aux=self.ckpt_use_cube_aux,
             )
-            self.model.load_state_dict(state_dict, strict=False)
+            self.model.load_state_dict(state_dict, strict=(not self.ckpt_use_cube_aux))
             self.model.to(self.device)
             self.model.eval()
-            print(f"✅ 양안 DINOv2({ckpt_backbone}) 가중치 로드 완료 ➔ {ckpt_path}")
+            aux_label = "Aux" if self.ckpt_use_cube_aux else "Vanilla E2E"
+            print(f"✅ 양안 {ckpt_backbone} ACT ({aux_label}, {self.ckpt_img_size[0]}x{self.ckpt_img_size[1]}) 로드 완료 ➔ {ckpt_path}")
 
-        # 4. DINOv2 이미지 전처리 파이프라인 (Bicubic Resize + ImageNet Normalization)
+        # 4. 이미지 전처리 파이프라인 (체크포인트 해상도 기반 Bicubic Resize + ImageNet Normalization)
         self.image_transform = transforms.Compose([
-            transforms.Resize(IMAGE_SIZE, interpolation=transforms.InterpolationMode.BICUBIC, antialias=True),
+            transforms.Resize(self.ckpt_img_size, interpolation=transforms.InterpolationMode.BICUBIC, antialias=True),
             transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
         ])
 
@@ -696,7 +830,7 @@ class RealRobotDeployer:
             camera_dict=self.cam_ids,
             width=640,
             height=480,
-            fps=fps,
+            fps=self.camera_fps,
             disable_autofocus=True,
             focus_dict=focus_dict,
         )
@@ -746,8 +880,15 @@ class RealRobotDeployer:
         print(f" 🦾 대상 로봇   : Follower ({self.follower_port})")
         print(f" 👁️ 좌안 카메라 : /dev/video{self.cam_ids[CAMERA_NAMES[0]]}")
         print(f" 👁️ 우안 카메라 : /dev/video{self.cam_ids[CAMERA_NAMES[1]]}")
-        print(f" 🧠 모델 백본   : DINOv2 ViT-S/14 (Frozen) + ACT CVAE-Transformer")
-        print(f" ⏱️ 제어 주기   : {self.fps} Hz | Temporal Ensembling: {'ON' if self.temporal_agg else 'OFF'}")
+        if self.use_ssm_act:
+            print(f" 🧠 인식 / 정책 : Label-Free SSM+Sink({self.ckpt_backbone}, K={self.ssm_num_keypoints}, Sink={self.ssm_num_sink}) + {self.ssm_state_dim}-D State-ACT")
+        elif self.use_state_act:
+            perc_label = "HSV Oracle" if self.perception == "hsv" else f"Heatmap({self.ckpt_backbone}, {self.ckpt_img_size[0]}x{self.ckpt_img_size[1]})"
+            print(f" 🧠 인식 / 정책 : {perc_label} + 14-D State-ACT")
+        else:
+            e2e_mode = "Aux E2E ACT" if self.ckpt_use_cube_aux else "Vanilla E2E ACT"
+            print(f" 🧠 모델 백본   : {self.ckpt_backbone} (Frozen, {self.ckpt_img_size[0]}x{self.ckpt_img_size[1]}) + {e2e_mode}")
+        print(f" ⏱️ 제어 주기   : {self.fps} Hz (추론 간격: {self.inference_interval}스텝 / {self.fps / self.inference_interval:.1f} Hz) | Temporal Ensembling: {'ON' if self.temporal_agg else 'OFF'}")
         print("=" * 68)
 
         if not self.driver.connect():
@@ -1081,11 +1222,50 @@ class RealRobotDeployer:
         time.sleep(0.3)
         return True
 
+    def _extract_state_act_cube_state(
+        self, cam_frames: Dict[str, Optional[np.ndarray]]
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """양안 프레임에서 8-D State-ACT 큐브 상태와 비교용 HSV 기준 상태를 추출합니다."""
+        hsv_cs_8d = np.concatenate(
+            [
+                compute_hsv_cube_state(cam_frames.get(CAMERA_NAMES[0])),
+                compute_hsv_cube_state(cam_frames.get(CAMERA_NAMES[1])),
+            ],
+            axis=0,
+        ).astype(np.float32)
+        if self.perception == "hsv":
+            return hsv_cs_8d.copy(), hsv_cs_8d
+
+        cam_tensors = []
+        for name in CAMERA_NAMES:
+            frame = cam_frames.get(name)
+            if frame is None:
+                frame = np.zeros((480, 640, 3), dtype=np.uint8)
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            img_t = torch.from_numpy(rgb).permute(2, 0, 1).float() / 255.0
+            cam_tensors.append(self.image_transform(img_t))
+        img_batch = torch.stack(cam_tensors, dim=0).to(self.device)
+        with torch.inference_mode():
+            feats, _ = self.hm_backbone(img_batch)
+            hm = self.hm_head(feats[0]).squeeze(1)
+            if self.hm_gx is None:
+                self.hm_gy, self.hm_gx = make_grid(hm.shape[1], hm.shape[2], device=self.device, dtype=hm.dtype)
+            cs_8d = (
+                compute_cube_state_from_heatmap(hm, self.hm_gx, self.hm_gy, beta=self.hm_beta)
+                .cpu()
+                .numpy()
+                .reshape(8)
+                .astype(np.float32)
+            )
+        return cs_8d, hsv_cs_8d
+
     def _render_preview(
         self,
         cam_frames: Dict[str, Optional[np.ndarray]],
         hud_text: str,
         bar_color: Tuple[int, int, int] = (0, 140, 0),
+        cube_state: Optional[np.ndarray] = None,
+        hsv_state: Optional[np.ndarray] = None,
     ) -> int:
         """양안 프리뷰 창을 렌더링하고 눌린 키 코드를 반환합니다."""
         if not self.show_preview:
@@ -1097,10 +1277,39 @@ class RealRobotDeployer:
         left_vis = cv2.resize(left_img, (target_w, target_h)) if left_img is not None else np.zeros((target_h, target_w, 3), dtype=np.uint8)
         right_vis = cv2.resize(right_img, (target_w, target_h)) if right_img is not None else np.zeros((target_h, target_w, 3), dtype=np.uint8)
 
-        cv2.rectangle(left_vis, (0, 0), (target_w, 28), (40, 160, 40), -1)
-        cv2.putText(left_vis, "LEFT EYE", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
-        cv2.rectangle(right_vis, (0, 0), (target_w, 28), (20, 120, 240), -1)
-        cv2.putText(right_vis, "RIGHT EYE", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+        views = [
+            (left_vis, "LEFT", (40, 160, 40), 0),
+            (right_vis, "RIGHT", (20, 120, 240), 4),
+        ]
+        for vis, eye_label, hdr_color, off in views:
+            cv2.rectangle(vis, (0, 0), (target_w, 28), hdr_color, -1)
+            label_text = f"{eye_label} EYE"
+            hp = hu = hv = None
+            if hsv_state is not None and len(hsv_state) >= off + 4:
+                hp, hu, hv = float(hsv_state[off]), float(hsv_state[off + 1]), float(hsv_state[off + 2])
+                if hp >= 0.45:
+                    hx = int(round((hu + 1.0) * 0.5 * target_w))
+                    hy = int(round((hv + 1.0) * 0.5 * target_h))
+                    cv2.circle(vis, (hx, hy), 10, (0, 255, 255), 2)
+            if cube_state is not None and len(cube_state) >= off + 4:
+                p_val = float(cube_state[off])
+                u_val = float(cube_state[off + 1])
+                v_val = float(cube_state[off + 2])
+                area_val = float(cube_state[off + 3])
+                px = int(round((u_val + 1.0) * 0.5 * target_w))
+                py = int(round((v_val + 1.0) * 0.5 * target_h))
+                if p_val >= self.vis_thresh:
+                    cv2.drawMarker(vis, (px, py), (0, 255, 0), cv2.MARKER_CROSS, 18, 2)
+                    cv2.circle(vis, (px, py), 7, (0, 255, 0), 1)
+                    err_str = ""
+                    if hp is not None and hp >= 0.45:
+                        err_px = float(np.hypot((u_val - hu) * 320.0, (v_val - hv) * 240.0))
+                        err_str = f" err={err_px:.0f}px"
+                    label_text = f"{eye_label} [{self.perception}] p={p_val:.2f} a={area_val:.2f}{err_str}"
+                else:
+                    cv2.drawMarker(vis, (px, py), (0, 120, 255), cv2.MARKER_TILTED_CROSS, 12, 1)
+                    label_text = f"{eye_label} [{self.perception}] p={p_val:.2f} [MASK]"
+            cv2.putText(vis, label_text, (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.50, (255, 255, 255), 2)
 
         combined = np.hstack([left_vis, right_vis])
         h, w = combined.shape[:2]
@@ -1284,7 +1493,10 @@ class RealRobotDeployer:
 
         while self.running:
             cam_frames = self.camera_cap.read_all()
-            key = self._render_preview(cam_frames, hud_text, bar_color)
+            cs_diag = hsv_diag = None
+            if self.use_state_act:
+                cs_diag, hsv_diag = self._extract_state_act_cube_state(cam_frames)
+            key = self._render_preview(cam_frames, hud_text, bar_color, cube_state=cs_diag, hsv_state=hsv_diag)
             if key == ord(" "):
                 return True
             if key in (ord("q"), 27):
@@ -1305,6 +1517,13 @@ class RealRobotDeployer:
         in_search_phase = self.use_vis_gate
         vis_hit_streak = 0
         hist_buf = deque(maxlen=self.history_len)
+        last_action_chunk = None
+        last_chunk_t = 0
+        last_p_vis = None
+        last_inf_ms = 0.0
+        last_cam_frames = None
+        last_cube_state = None
+        last_hsv_state = None
 
         for t in range(max_timesteps):
             if not self.running:
@@ -1378,34 +1597,43 @@ class RealRobotDeployer:
                 last_raw_qpos[i] = val
                 curr_qpos.append(raw_to_rad(val, zero_pos=zero_pos, direction=direction))
 
-            qpos_tensor = torch.from_numpy(np.array(curr_qpos, dtype=np.float32))
-            qpos_norm = (qpos_tensor - self.qpos_mean) / self.qpos_std
-            qpos_input = qpos_norm.unsqueeze(0).to(self.device)
+            do_infer = (t % self.inference_interval == 0) or (last_action_chunk is None)
+            if do_infer:
+                qpos_tensor = torch.from_numpy(np.array(curr_qpos, dtype=np.float32))
+                qpos_norm = (qpos_tensor - self.qpos_mean) / self.qpos_std
+                qpos_input = qpos_norm.unsqueeze(0).to(self.device)
 
-            # 2. 실시간 양안 카메라 프레임 캡처 및 DINOv2 전처리
-            cam_frames = self.camera_cap.read_all()
-            cam_tensors = []
-            for name in CAMERA_NAMES:
-                frame = cam_frames.get(name)
-                if frame is None:
-                    frame = np.zeros((480, 640, 3), dtype=np.uint8)
-                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                img_t = torch.from_numpy(rgb).permute(2, 0, 1).float() / 255.0
-                img_t = self.image_transform(img_t)
-                cam_tensors.append(img_t)
+                # 2. 실시간 양안 카메라 프레임 캡처
+                cam_frames = self.camera_cap.read_all()
 
-            img_input = torch.stack(cam_tensors, dim=0).unsqueeze(0).to(self.device)
-
-            # 3. ACT 모델 추론 (State-ACT 또는 기존 DINOv2-ACT)
-            t_inf_start = time.time()
-            p_vis = None
-            with torch.inference_mode():
-                if self.use_state_act:
-                    feats, _ = self.hm_backbone(img_input.squeeze(0))
-                    hm = self.hm_head(feats[0]).squeeze(1)
-                    if self.hm_gx is None:
-                        self.hm_gy, self.hm_gx = make_grid(hm.shape[1], hm.shape[2], device=self.device, dtype=hm.dtype)
-                    cs = compute_cube_state_from_heatmap(hm, self.hm_gx, self.hm_gy, beta=self.hm_beta).cpu().numpy().reshape(8)
+                # 3. ACT 모델 추론 (State-ACT 또는 기존 DINOv2-ACT)
+                t_inf_start = time.time()
+                p_vis = None
+                if self.use_ssm_act:
+                    cam_tensors = []
+                    for name in CAMERA_NAMES:
+                        frame = cam_frames.get(name)
+                        if frame is None:
+                            frame = np.zeros((480, 640, 3), dtype=np.uint8)
+                        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                        img_t = torch.from_numpy(rgb).permute(2, 0, 1).float() / 255.0
+                        cam_tensors.append(self.image_transform(img_t))
+                    img_input = torch.stack(cam_tensors, dim=0).unsqueeze(0).to(self.device)
+                    with torch.inference_mode():
+                        fmaps = extract_frozen_backbone_maps(self.ssm_backbone, img_input, use_amp=True)
+                        q_film_in = ((qpos_tensor - self.ssm_film_qpos_mean) / self.ssm_film_qpos_std).unsqueeze(0).to(self.device)
+                        vis_vec, info = self.ssm_bottleneck(fmaps, apply_reg=False, qpos_norm=q_film_in)
+                        p_vis = float(info["conf"].max().item())
+                        st_ssm = np.concatenate([qpos_norm.numpy(), vis_vec[0].cpu().numpy()], axis=0).astype(np.float32)
+                        while len(hist_buf) < self.history_len:
+                            hist_buf.append(st_ssm)
+                        hist_buf.append(st_ssm)
+                        st_in = torch.from_numpy(np.stack(list(hist_buf), axis=0)).unsqueeze(0).to(self.device)
+                        a_hat, _ = self.model(st_in)
+                elif self.use_state_act:
+                    cs, hsv_cs = self._extract_state_act_cube_state(cam_frames)
+                    last_cube_state = cs
+                    last_hsv_state = hsv_cs
                     p_vis = float(max(cs[0], cs[4]))
                     cs_masked = mask_cube_state(cs, vis_thresh=self.vis_thresh)
                     st_14 = np.concatenate([qpos_norm.numpy(), cs_masked], axis=0).astype(np.float32)
@@ -1413,33 +1641,62 @@ class RealRobotDeployer:
                         hist_buf.append(st_14)
                     hist_buf.append(st_14)
                     st_in = torch.from_numpy(np.stack(list(hist_buf), axis=0)).unsqueeze(0).to(self.device)
-                    a_hat, _ = self.model(st_in)
+                    with torch.inference_mode():
+                        a_hat, _ = self.model(st_in)
                 else:
-                    a_hat, _, _ = self.model(qpos=qpos_input, image=img_input)
-                    if getattr(self.model, "last_aux", None) is not None and "vis_logit" in self.model.last_aux:
-                        p_vis = float(torch.sigmoid(self.model.last_aux["vis_logit"]).item())
-            inf_ms = (time.time() - t_inf_start) * 1000.0
+                    cam_tensors = []
+                    for name in CAMERA_NAMES:
+                        frame = cam_frames.get(name)
+                        if frame is None:
+                            frame = np.zeros((480, 640, 3), dtype=np.uint8)
+                        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                        img_t = torch.from_numpy(rgb).permute(2, 0, 1).float() / 255.0
+                        cam_tensors.append(self.image_transform(img_t))
+                    img_input = torch.stack(cam_tensors, dim=0).unsqueeze(0).to(self.device)
+                    with torch.inference_mode():
+                        a_hat, _, _ = self.model(qpos=qpos_input, image=img_input)
+                        if getattr(self.model, "last_aux", None) is not None and "vis_logit" in self.model.last_aux:
+                            p_vis = float(torch.sigmoid(self.model.last_aux["vis_logit"]).item())
+                inf_ms = (time.time() - t_inf_start) * 1000.0
 
-            # 역정규화
-            a_hat_cpu = a_hat.squeeze(0).cpu()
-            action_chunk = a_hat_cpu * self.action_std + self.action_mean
+                # 역정규화
+                a_hat_cpu = a_hat.squeeze(0).cpu()
+                action_chunk = a_hat_cpu * self.action_std + self.action_mean
+                last_action_chunk = action_chunk
+                last_chunk_t = t
+                last_p_vis = p_vis
+                last_inf_ms = inf_ms
+                last_cam_frames = cam_frames
 
-            # 4. 액션 결정 (O(chunk) 링버퍼 Temporal Aggregation 적용)
-            if self.temporal_agg:
-                target_action = self.temporal_ensembler.update(t, action_chunk)
+                # 4. 액션 결정 (O(chunk) 링버퍼 Temporal Aggregation 적용)
+                if self.temporal_agg:
+                    target_action = self.temporal_ensembler.update(t, action_chunk)
+                else:
+                    target_action = action_chunk[0].numpy()
             else:
-                target_action = action_chunk[0].numpy()
+                inf_ms = 0.0
+                p_vis = last_p_vis
+                if self.temporal_agg:
+                    target_action = self.temporal_ensembler.update(t, None)
+                else:
+                    chunk_off = min(t - last_chunk_t, last_action_chunk.shape[0] - 1)
+                    target_action = last_action_chunk[chunk_off].numpy()
 
             # 4.5 선택적 탐색 단계 한정 Grasp 게이트 (--vis-gate 활성화 시에만 동작, 기본 OFF)
             gate_active = False
             if in_search_phase and p_vis is not None:
                 if p_vis >= self.vis_gate_thr:
-                    vis_hit_streak += 1
-                    if vis_hit_streak >= 3:
-                        in_search_phase = False
-                        print(f"\n🔓 [vis-gate 해제] 큐브 포착 확정 (p_vis={p_vis:.2f}, t={t+1})")
+                    if do_infer:
+                        vis_hit_streak += 1
+                        if vis_hit_streak >= 3:
+                            in_search_phase = False
+                            if self.temporal_agg and last_action_chunk is not None:
+                                self.temporal_ensembler.reset()
+                                target_action = self.temporal_ensembler.update(t, last_action_chunk)
+                            print(f"\n🔓 [vis-gate 해제] 큐브 포착 확정 (p_vis={p_vis:.2f}, t={t+1}) — 스윕 앙상블 리셋")
                 else:
-                    vis_hit_streak = 0
+                    if do_infer:
+                        vis_hit_streak = 0
                     gate_active = True
                     # Pan(0) 스캔 회전은 유지하고 Lift/Elbow 하강 및 Gripper 개방만 차단
                     target_action = target_action.copy()
@@ -1486,34 +1743,41 @@ class RealRobotDeployer:
             cmd_acc = self.safety_cfg.arm_acc if not self.unsafe_full_torque else 0
             self.driver.sync_write_positions(follower_goals, speed=cmd_speed, acc=cmd_acc)
 
-            # 6. 실시간 양안 프리뷰 및 HUD
+            # 6. 실시간 양안 프리뷰 및 HUD (추론 스텝마다 25Hz 프리뷰 갱신으로 비추론 스텝 20ms 예산 확보)
             elapsed = time.time() - loop_start_time
-            vis_str = f" | Vis:{p_vis:.2f}{'[GATE]' if gate_active else ''}" if p_vis is not None else ""
-            load_str = ""
-            if self.safety_cfg.enabled:
-                peak_j, peak_ld, peak_ma = max(
-                    (
+            if do_infer and last_cam_frames is not None:
+                vis_str = f" | Vis:{p_vis:.2f}{'[GATE]' if gate_active else ''}" if p_vis is not None else ""
+                load_str = ""
+                if self.safety_cfg.enabled:
+                    peak_j, peak_ld, peak_ma = max(
                         (
-                            j,
-                            float(statuses[j].get("load_pct", 0.0)) if statuses.get(j) else 0.0,
-                            float(statuses[j].get("current_ma", 0.0)) if statuses.get(j) else 0.0,
-                        )
-                        for j in ARM_JOINT_IDS
-                    ),
-                    key=lambda x: x[1],
+                            (
+                                j,
+                                float(statuses[j].get("load_pct", 0.0)) if statuses.get(j) else 0.0,
+                                float(statuses[j].get("current_ma", 0.0)) if statuses.get(j) else 0.0,
+                            )
+                            for j in ARM_JOINT_IDS
+                        ),
+                        key=lambda x: x[1],
+                    )
+                    load_str = f" | MaxLd:J{peak_j} {peak_ld:.0f}% {peak_ma:.0f}mA"
+                hud = f"RUNNING Ep #{ep_idx} [Step {t+1:3d}/{max_timesteps} | {elapsed:4.1f}s | {last_inf_ms:4.1f}ms{vis_str}{load_str}] - [R]=Standby, [Q/ESC]=Quit"
+                key = self._render_preview(
+                    last_cam_frames,
+                    hud,
+                    (0, 140, 0),
+                    cube_state=last_cube_state,
+                    hsv_state=last_hsv_state,
                 )
-                load_str = f" | MaxLd:J{peak_j} {peak_ld:.0f}% {peak_ma:.0f}mA"
-            hud = f"RUNNING Ep #{ep_idx} [Step {t+1:3d}/{max_timesteps} | {elapsed:4.1f}s | {inf_ms:4.1f}ms{vis_str}{load_str}] - [R]=Standby, [Q/ESC]=Quit"
-            key = self._render_preview(cam_frames, hud, (0, 140, 0))
-            if key == ord("r"):
-                self._log_telemetry_step(ep_idx, t, (time.time() - t0) * 1000.0, read_ms, statuses, follower_goals, last_sent_raw)
-                print("\n↩️  현재 추론을 중단하고 대기 상태로 복귀합니다.")
-                return "standby"
-            if key in (ord("q"), 27):
-                self._log_telemetry_step(ep_idx, t, (time.time() - t0) * 1000.0, read_ms, statuses, follower_goals, last_sent_raw)
-                print("\n⏹️  사용자가 프리뷰 창에서 Q/ESC를 눌러 프로그램을 종료합니다.")
-                self.running = False
-                return "quit"
+                if key == ord("r"):
+                    self._log_telemetry_step(ep_idx, t, (time.time() - t0) * 1000.0, read_ms, statuses, follower_goals, last_sent_raw)
+                    print("\n↩️  현재 추론을 중단하고 대기 상태로 복귀합니다.")
+                    return "standby"
+                if key in (ord("q"), 27):
+                    self._log_telemetry_step(ep_idx, t, (time.time() - t0) * 1000.0, read_ms, statuses, follower_goals, last_sent_raw)
+                    print("\n⏹️  사용자가 프리뷰 창에서 Q/ESC를 눌러 프로그램을 종료합니다.")
+                    self.running = False
+                    return "quit"
 
             dt_work = time.time() - t0
             self._log_telemetry_step(ep_idx, t, dt_work * 1000.0, read_ms, statuses, follower_goals, last_sent_raw)
@@ -1526,7 +1790,7 @@ class RealRobotDeployer:
                 )
                 self._last_overrun_warn_ts = time.time()
 
-            sys.stdout.write(f"\r  🤖 자율 주행 실행 중... 스텝: {t+1:3d}/{max_timesteps} ({elapsed:4.1f}초, 추론: {inf_ms:4.1f}ms, 읽기: {read_ms:4.1f}ms)")
+            sys.stdout.write(f"\r  🤖 자율 주행 실행 중... 스텝: {t+1:3d}/{max_timesteps} ({elapsed:4.1f}초, 추론: {last_inf_ms:4.1f}ms, 읽기: {read_ms:4.1f}ms)")
             sys.stdout.flush()
 
             # 제어 주기 유지
@@ -1552,15 +1816,23 @@ class RealRobotDeployer:
             # 모델 GPU 웜업
             print("⚡ [모델 웜업] 첫 스텝 지연 방지를 위해 사전 웜업을 수행합니다...")
             with torch.inference_mode():
-                if self.use_state_act:
-                    dummy_img = torch.zeros(len(CAMERA_NAMES), 3, IMAGE_SIZE[0], IMAGE_SIZE[1], device=self.device)
-                    feats, _ = self.hm_backbone(dummy_img)
-                    _ = self.hm_head(feats[0])
+                if self.use_ssm_act:
+                    dummy_img = torch.zeros(1, len(CAMERA_NAMES), 3, self.ckpt_img_size[0], self.ckpt_img_size[1], device=self.device)
+                    fmaps = extract_frozen_backbone_maps(self.ssm_backbone, dummy_img, use_amp=True)
+                    dummy_qf = torch.zeros(1, STATE_DIM, device=self.device)
+                    _ = self.ssm_bottleneck(fmaps, apply_reg=False, qpos_norm=dummy_qf)
+                    dummy_st = torch.zeros(1, self.history_len, self.ssm_state_dim, device=self.device)
+                    self.model(dummy_st)
+                elif self.use_state_act:
+                    if self.hm_backbone is not None and self.hm_head is not None:
+                        dummy_img = torch.zeros(len(CAMERA_NAMES), 3, self.ckpt_img_size[0], self.ckpt_img_size[1], device=self.device)
+                        feats, _ = self.hm_backbone(dummy_img)
+                        _ = self.hm_head(feats[0])
                     dummy_st = torch.zeros(1, self.history_len, 14, device=self.device)
                     self.model(dummy_st)
                 else:
                     dummy_qpos = torch.zeros(1, STATE_DIM, device=self.device)
-                    dummy_img = torch.zeros(1, len(CAMERA_NAMES), 3, IMAGE_SIZE[0], IMAGE_SIZE[1], device=self.device)
+                    dummy_img = torch.zeros(1, len(CAMERA_NAMES), 3, self.ckpt_img_size[0], self.ckpt_img_size[1], device=self.device)
                     self.model(qpos=dummy_qpos, image=dummy_img)
             print("✅ 모델 GPU 웜업 완료.")
 
@@ -1647,16 +1919,22 @@ def main():
     parser.add_argument("--left-cam", type=int, default=2, help="좌안 카메라 인덱스 (기본값: 2)")
     parser.add_argument("--right-cam", type=int, default=0, help="우안 카메라 인덱스 (기본값: 0)")
     parser.add_argument("--focus", type=int, default=FIXED_FOCUS_VALUE, help="초점 고정 값 (0~255, 기본값: 25)")
-    parser.add_argument("--fps", type=int, default=30, help="제어 주기 FPS (기본값: 30)")
+    parser.add_argument("--fps", type=int, default=CONTROL_FPS, help=f"제어 주기 FPS (기본값: {CONTROL_FPS})")
+    parser.add_argument("--inference-interval", type=int, default=2, help="모델 추론 간격 [스텝] (기본값: 2, 50Hz 기준 25Hz 추론)")
+    parser.add_argument("--camera-fps", type=int, default=CAMERA_FPS, help=f"웹캠 캡처 스레드 FPS (기본값: {CAMERA_FPS})")
     parser.add_argument("--max-steps", type=int, default=600, help="최대 실행 스텝 수 (기본값: 600, 약 20초)")
     parser.add_argument("--no-agg", action="store_true", help="Temporal Aggregation 비활성화 (단일 청크 스텝)")
     parser.add_argument("--chunk", type=int, default=None, help="실효 청크 윈도우 크기 (기본값: 전체 CHUNK_SIZE)")
     parser.add_argument("--no-preview", action="store_true", help="프리뷰 창 끄기 (터미널 모드)")
     parser.add_argument("--start-obs", action="store_true", help="추론 시작 전 OBSERVATION_POSE로 먼저 이동")
     parser.add_argument("--max-step-deg", type=float, default=5.0, help="스텝당 최대 관절 변화량 [deg] (0=제한 없음, 기본: 5.0)")
-    parser.add_argument("--vis-gate", action="store_true", default=False, help="초기 탐색 중 보조 헤드 p_vis < thr일 때 하강/개방 차단 게이트 활성화 (기본: OFF)")
+    parser.add_argument("--vis-gate", dest="vis_gate", action="store_true", default=False, help="초기 탐색 중 보조 헤드 p_vis < thr일 때 하강/개방 차단 게이트 활성화 (기본: OFF)")
+    parser.add_argument("--no-vis-gate", dest="vis_gate", action="store_false", help="vis-gate 비활성화")
     parser.add_argument("--vis-gate-thr", type=float, default=0.5, help="vis-gate 큐브 보임 판정 임계값 (기본: 0.5)")
-    parser.add_argument("--state-act", action="store_true", default=False, help="Stage 4 14차원 State-ACT + 히트맵 헤드 모드 활성화")
+    parser.add_argument("--state-act", dest="state_act", action="store_true", default=False, help="Stage 4 14차원 State-ACT + 히트맵 헤드 모드 활성화")
+    parser.add_argument("--ssm-act", dest="ssm_act", action="store_true", default=False, help="무라벨 SpatialSoftmax + Background Sink + State-ACT 모드 활성화")
+    parser.add_argument("--e2e-act", dest="state_act", action="store_false", help="End-to-End DETR-VAE ACT 모드 강제")
+    parser.add_argument("--perception", type=str, choices=["dinov2", "heatmap", "resnet18", "hsv"], default="dinov2", help="State-ACT 큐브 인식기 선택 (dinov2 | heatmap | resnet18 | hsv, 기본값: dinov2)")
     parser.add_argument("--disable-safety", action="store_true", default=False, help="소프트웨어 부하/스톨 감시 및 Anti-Windup만 비활성화 (하드웨어 토크·속도 상한 유지)")
     parser.add_argument("--unsafe-full-torque", action="store_true", default=False, help="위험: 팔 관절 100%% 토크 및 무제한 속도/가속도 허용 (권장하지 않음)")
     parser.add_argument("--arm-torque-limit", type=float, default=None, help="팔 관절(1~5) 일괄 최대 토크 비율 (0.1~1.0, 미지정 시 관절별 기본값)")
@@ -1700,6 +1978,8 @@ def main():
         right_cam_id=args.right_cam,
         focus=args.focus,
         fps=args.fps,
+        inference_interval=args.inference_interval,
+        camera_fps=args.camera_fps,
         temporal_agg=not args.no_agg,
         effective_chunk=args.chunk,
         show_preview=not args.no_preview,
@@ -1708,6 +1988,8 @@ def main():
         use_vis_gate=args.vis_gate,
         vis_gate_thr=args.vis_gate_thr,
         use_state_act=args.state_act,
+        use_ssm_act=args.ssm_act,
+        perception=args.perception,
         safety_cfg=safety_cfg,
         telemetry_log_path=args.log_telemetry,
         unsafe_full_torque=args.unsafe_full_torque,

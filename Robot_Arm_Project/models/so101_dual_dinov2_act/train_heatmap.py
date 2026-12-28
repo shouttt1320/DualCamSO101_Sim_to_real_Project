@@ -33,7 +33,22 @@ for p in [CURR_DIR, MODELS_ROOT]:
 
 from so101_dual_dinov2_act.config import BACKBONE, CAMERA_NAMES, IMAGE_SIZE
 from so101_dual_dinov2_act.dataset import DualEyesEpisodicDataset, get_dataset_norm_stats
-from so101_dual_dinov2_act.models.backbone import build_backbone
+from so101_dual_dinov2_act.models.backbone import build_backbone, get_backbone_input_spec
+
+
+def load_episode_paths(data_dir: str, episode_list: str = None) -> list:
+    """episode_list 텍스트 파일이 주어지면 해당 목록만, 아니면 data_dir 전체 episode_*.hdf5 반환."""
+    if episode_list:
+        with open(episode_list, "r", encoding="utf-8") as f:
+            names = [ln.strip() for ln in f if ln.strip()]
+        ep_paths = []
+        for n in sorted(names):
+            p = n if os.path.isabs(n) else os.path.join(data_dir, os.path.basename(n))
+            if not os.path.exists(p):
+                raise FileNotFoundError(f"지정된 에피소드 파일이 없습니다: {p}")
+            ep_paths.append(p)
+        return ep_paths
+    return sorted(glob.glob(os.path.join(data_dir, "episode_*.hdf5")))
 
 
 def compute_cube_state_from_heatmap(
@@ -61,9 +76,12 @@ def make_grid(hp: int, wp: int, device: torch.device, dtype: torch.dtype):
 
 def train_heatmap(args):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    ep_paths = sorted(glob.glob(os.path.join(args.data_dir, "episode_*.hdf5")))
+    ep_paths = load_episode_paths(args.data_dir, args.episode_list)
     if not ep_paths:
         raise FileNotFoundError(f"HDF5 에피소드가 없습니다: {args.data_dir}")
+
+    default_size, patch_size = get_backbone_input_spec(args.backbone)
+    img_size = tuple(args.image_size) if args.image_size is not None else default_size
 
     os.makedirs(args.ckpt_dir, exist_ok=True)
     norm_stats = get_dataset_norm_stats(ep_paths)
@@ -80,22 +98,24 @@ def train_heatmap(args):
         camera_names=CAMERA_NAMES,
         norm_stats=norm_stats,
         chunk_size=10,
-        image_size=IMAGE_SIZE,
+        image_size=img_size,
         steps_per_episode=args.steps_per_episode,
         is_train=True,
         weighted_sampling=False,
         patch_dropout_prob=0.0,
+        patch_size=patch_size,
     )
     val_ds = DualEyesEpisodicDataset(
         episode_paths=val_paths,
         camera_names=CAMERA_NAMES,
         norm_stats=norm_stats,
         chunk_size=10,
-        image_size=IMAGE_SIZE,
+        image_size=img_size,
         steps_per_episode=15,
         is_train=False,
         weighted_sampling=False,
         patch_dropout_prob=0.0,
+        patch_size=patch_size,
     )
 
     train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True, num_workers=4, pin_memory=True)
@@ -190,7 +210,7 @@ def train_heatmap(args):
             best_val_loss = va_loss
             torch.save({
                 "backbone_name": args.backbone,
-                "image_size": IMAGE_SIZE,
+                "image_size": img_size,
                 "beta": args.beta,
                 "model_state_dict": head.state_dict(),
                 "val_loss": va_loss,
@@ -221,9 +241,13 @@ def extract_states(args):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     ckpt_path = args.heatmap_ckpt or os.path.join(args.ckpt_dir, "heatmap_head_best.pth")
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
-    sd = ckpt["model_state_dict"] if isinstance(ckpt, dict) and "model_state_dict" in ckpt else ckpt
+    sd = (ckpt.get("model_state_dict") or ckpt.get("head_state_dict") or ckpt) if isinstance(ckpt, dict) else ckpt
     backbone_name = ckpt.get("backbone_name", args.backbone) if isinstance(ckpt, dict) else args.backbone
     beta = float(ckpt.get("beta", args.beta)) if isinstance(ckpt, dict) else args.beta
+    default_size, _ = get_backbone_input_spec(backbone_name)
+    img_size = tuple(args.image_size) if args.image_size is not None else tuple(
+        ckpt.get("image_size", default_size) if isinstance(ckpt, dict) else default_size
+    )
 
     backbone = build_backbone(backbone_name=backbone_name, hidden_dim=512, train_backbone=False).to(device)
     backbone.eval()
@@ -235,18 +259,18 @@ def extract_states(args):
     head.eval()
 
     tf = transforms.Compose([
-        transforms.Resize(IMAGE_SIZE, interpolation=transforms.InterpolationMode.BICUBIC, antialias=True),
+        transforms.Resize(img_size, interpolation=transforms.InterpolationMode.BICUBIC, antialias=True),
         transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
     ])
 
-    ep_paths = sorted(glob.glob(os.path.join(args.data_dir, "episode_*.hdf5")))
+    ep_paths = load_episode_paths(args.data_dir, args.episode_list)
     if not ep_paths:
         raise FileNotFoundError(f"HDF5 에피소드가 없습니다: {args.data_dir}")
 
     cache = {}
     gy = gx = None
     t0 = time.time()
-    print(f"\n[STAGE 3 EXTRACT] Extracting 8-D cube states for {len(ep_paths)} episodes...")
+    print(f"\n[STAGE 3 EXTRACT] backbone={backbone_name}, img_size={img_size} | Extracting 8-D cube states for {len(ep_paths)} episodes...")
 
     with torch.no_grad():
         for ep_i, ep_path in enumerate(ep_paths, 1):
@@ -299,6 +323,8 @@ def main():
     parser.add_argument("--data_dir", type=str, required=True)
     parser.add_argument("--ckpt_dir", type=str, required=True)
     parser.add_argument("--backbone", type=str, default=BACKBONE)
+    parser.add_argument("--episode_list", type=str, default=None)
+    parser.add_argument("--image_size", nargs=2, type=int, default=None)
     parser.add_argument("--num_epochs", type=int, default=20)
     parser.add_argument("--batch_size", type=int, default=32)
     parser.add_argument("--steps_per_episode", type=int, default=30)

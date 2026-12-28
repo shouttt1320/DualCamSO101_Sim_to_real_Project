@@ -21,7 +21,8 @@ CAMERA_NAMES = ["cam_left", "cam_right"]  # 좌안 / 우안 스테레오 듀얼 
 CAMERA_PORTS = {"cam_left": 4, "cam_right": 6}  # 기본 하드웨어 포트 (video4: 좌안, video6: 우안)
 DISABLE_AUTOFOCUS = True  # 학습 데이터 일관성을 위한 오토포커스 끄기 및 고정
 FIXED_FOCUS_VALUE = 25    # 작업대 픽앤플레이스 거리에 최적화된 고정 초점 값 (0~255)
-CONTROL_FPS = 30  # 30Hz
+CONTROL_FPS = 50  # 50Hz (시뮬레이션 수집·평가 DT=0.02s와 동일)
+CAMERA_FPS = 30   # USB 웹캠 네이티브 캡처 FPS
 
 # 2. 이미지 전처리 및 해상도 (DINOv2 패치 크기 14의 배수)
 # 640x480(4:3 실물 카메라 비율)에 최적화된 14배수: 210(=14x15) x 280(=14x20), 4:3 비율 완전 보존 및 12GB VRAM 안정 구동

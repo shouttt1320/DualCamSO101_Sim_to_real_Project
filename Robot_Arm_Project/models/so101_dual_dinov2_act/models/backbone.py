@@ -1,9 +1,69 @@
-"""DINOv2 기반 시각적 특징 추출 백본 모듈 (양안 카메라 ACT용)."""
+"""DINOv2 및 ResNet-18 기반 시각적 특징 추출 백본 모듈 (양안 카메라 ACT용)."""
 
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 import torch
 from torch import nn
+from torchvision.models import ResNet18_Weights, resnet18
 from .position_encoding import build_position_encoding
+
+
+def get_backbone_input_spec(backbone_name: str) -> Tuple[Tuple[int, int], int]:
+    """백본 이름에 따른 권장 입력 해상도(H, W) 및 공간 stride(패치 크기) 반환."""
+    name = (backbone_name or "").lower()
+    if name in ("resnet18", "resnet18_frozen"):
+        return (480, 640), 32
+    return (210, 280), 14
+
+
+class ResNet18Backbone(nn.Module):
+    """ImageNet 사전학습 ResNet-18 layer4 특징 맵 추출 백본 (480x640 -> 15x20, 512-D)."""
+
+    def __init__(self, name: str = "resnet18", train_backbone: bool = False):
+        super().__init__()
+        self.name = "resnet18"
+        self.train_backbone = bool(train_backbone)
+        self.is_trainable = self.train_backbone
+        self.patch_size = 32
+        self.num_channels = 512
+
+        net = resnet18(weights=ResNet18_Weights.DEFAULT)
+        self.stem = nn.Sequential(net.conv1, net.bn1, net.relu, net.maxpool)
+        self.layer1 = net.layer1
+        self.layer2 = net.layer2
+        self.layer3 = net.layer3
+        self.layer4 = net.layer4
+
+        for p in self.parameters():
+            p.requires_grad = self.train_backbone
+        if not self.train_backbone:
+            self._set_backbone_eval()
+
+    def _set_backbone_eval(self):
+        self.stem.eval()
+        self.layer1.eval()
+        self.layer2.eval()
+        self.layer3.eval()
+        self.layer4.eval()
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if not self.train_backbone:
+            self._set_backbone_eval()
+        return self
+
+    def forward(self, tensor: torch.Tensor) -> Dict[str, torch.Tensor]:
+        _, _, h, w = tensor.shape
+        assert h % self.patch_size == 0 and w % self.patch_size == 0, (
+            f"입력 이미지 크기 ({h}x{w})는 ResNet-18 stride ({self.patch_size})의 배수여야 합니다."
+        )
+        if not self.is_trainable:
+            with torch.no_grad():
+                x = self.stem(tensor)
+                x = self.layer4(self.layer3(self.layer2(self.layer1(x))))
+            return {"0": x}
+        x = self.stem(tensor)
+        x = self.layer4(self.layer3(self.layer2(self.layer1(x))))
+        return {"0": x}
 
 
 class DINOv2Backbone(nn.Module):
@@ -100,9 +160,13 @@ def build_backbone(
     train_backbone: bool = False,
     unfreeze_blocks: int = 0,
 ) -> Joiner:
-    """DINOv2 백본 및 2D 위치 임베딩 생성기"""
+    """DINOv2 또는 ResNet-18 백본 및 2D 위치 임베딩 생성기."""
     position_embedding = build_position_encoding(hidden_dim)
-    backbone = DINOv2Backbone(name=backbone_name, train_backbone=train_backbone, unfreeze_blocks=unfreeze_blocks)
+    if (backbone_name or "").lower() in ("resnet18", "resnet18_frozen"):
+        backbone = ResNet18Backbone(name=backbone_name, train_backbone=train_backbone)
+    else:
+        backbone = DINOv2Backbone(name=backbone_name, train_backbone=train_backbone, unfreeze_blocks=unfreeze_blocks)
     model = Joiner(backbone, position_embedding)
     model.num_channels = backbone.num_channels
+    model.patch_size = backbone.patch_size
     return model

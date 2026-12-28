@@ -1,9 +1,11 @@
 """양안(Dual Eyes) 카메라 HDF5 데이터 로더 및 전처리 모듈."""
 
 import glob
+import math
 import os
 from io import BytesIO
-from typing import Tuple
+from typing import Optional, Tuple
+import cv2
 import h5py
 import numpy as np
 from PIL import Image
@@ -11,6 +13,7 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 import torchvision.transforms as transforms
+import torchvision.transforms.functional as TF
 
 
 class WebcamDegradation:
@@ -147,7 +150,7 @@ def compute_red_protected_patch_mask(
     patch_size: int = 14,
 ) -> torch.Tensor:
     """
-    기법 C: (3, H, W) [0, 1] 리사이즈 완료 이미지에서 DINOv2 패치 격자(H_p, W_p) 단위로
+    기법 C: (3, H, W) [0, 1] 리사이즈 완료 이미지에서 백본 패치 격자(H_p, W_p) 단위로
     빨간 큐브(+주변 1패치 팽창)는 절대 보호하고 순수 배경 패치만 drop_prob 확률로 마스킹.
     """
     _, h, w = img_rgb_resized.shape
@@ -156,11 +159,9 @@ def compute_red_protected_patch_mask(
         return torch.zeros((hp, wp), dtype=torch.bool)
 
     red_mask = _detect_red_mask(img_rgb_resized).float()
-    # 패치당 빨간 픽셀 수가 3개 이상이면 큐브 포함 패치로 판정
-    red_counts = F.avg_pool2d(red_mask[None, None], kernel_size=patch_size, stride=patch_size)[0, 0] * (
-        patch_size * patch_size
-    )
-    protected = (red_counts >= 3.0).float()
+    # 패치 내 빨간 픽셀 비율이 3/196 (~1.53%) 이상이면 큐브 포함 패치로 판정 (14x14 기준 3픽셀)
+    red_ratio = F.avg_pool2d(red_mask[None, None], kernel_size=patch_size, stride=patch_size)[0, 0]
+    protected = (red_ratio >= (3.0 / 196.0)).float()
     # 3x3 팽창(1패치 여유 마진)으로 큐브 경계 패치까지 보호
     protected_dilated = F.max_pool2d(protected[None, None], kernel_size=3, stride=1, padding=1)[0, 0] > 0.5
 
@@ -190,6 +191,8 @@ class DualEyesEpisodicDataset(Dataset):
         qpos_noise_std: float = 0.02,
         qpos_dropout_prob: float = 0.05,
         patch_dropout_prob: float = 0.15,
+        patch_size: int = 14,
+        gpu_aug: bool = False,
     ):
         super().__init__()
         self.episode_paths = episode_paths
@@ -207,6 +210,8 @@ class DualEyesEpisodicDataset(Dataset):
         self.qpos_noise_std = qpos_noise_std
         self.qpos_dropout_prob = qpos_dropout_prob
         self.patch_dropout_prob = patch_dropout_prob
+        self.patch_size = int(patch_size)
+        self.gpu_aug = bool(gpu_aug)
 
         # Normalize 전 증강(기법 A + C용 [0, 1] RGB 유지)과 Normalize 분리
         if self.is_train:
@@ -224,31 +229,60 @@ class DualEyesEpisodicDataset(Dataset):
             ])
         self.normalize = transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
 
-        # 각 에피소드의 길이, 가중치 확률 분포 및 작업 단계 경계(Phase Boundaries) 사전 계산
+        # 각 에피소드의 길이, 저차원 상태 캐시, 가중치 확률 분포 및 작업 단계 경계(Phase Boundaries) 사전 계산
         self.episode_lengths = []
+        self.actions_list = []
+        self.qpos_list = []
         self.sampling_probs = []
         self.phase_boundaries = []
+        self._h5_handles = {}
+        self._h5_pid = None
         for path in self.episode_paths:
             with h5py.File(path, "r") as f:
-                actions_arr = f["action"][()]
-                raw_len = actions_arr.shape[0]
+                actions_arr = f["action"][()].astype(np.float32)
+                qpos_arr = f["observations/qpos"][()].astype(np.float32)
+                raw_len = min(actions_arr.shape[0], qpos_arr.shape[0])
 
-                # 물리적 그리퍼 이벤트 기반 4단계 경계 자동 감지 (Search / Grasp / Transport / Place)
-                # 그리퍼 개방(>50°)이 전혀 없는 에피소드는 No-Cube 순수 탐색 데모로 처리
-                grip_deg = np.degrees(actions_arr[:, 5])
-                idx1 = np.where(grip_deg > 50.0)[0]
-                is_no_cube = (len(idx1) == 0)
+                # 물리적 그리퍼 이벤트 또는 명시적 HDF5 attrs 기반 단계 경계 감지 (재시도 에피소드 절단 방지)
+                grip_deg = np.degrees(actions_arr[:raw_len, 5])
+                attrs = f.attrs
+                has_meta_nc = bool(attrs.get("no_cube", False))
+                t_meta_search = int(attrs.get("t_search_end", -1))
+                t_meta_grasp = int(attrs.get("t_final_grasp_done", -1))
+                t_meta_place = int(attrs.get("t_place_start", -1))
+                t_retry_start = int(attrs.get("t_retry_start", -1))
 
-                if is_no_cube:
+                if has_meta_nc:
+                    is_no_cube = True
                     t_search_end = raw_len
                     t_grasp_done = raw_len
                     t_place_start = raw_len
+                    t_retry_start = -1
+                elif (t_meta_place >= 0) and (t_meta_grasp >= 0) and (t_meta_grasp < t_meta_place <= raw_len):
+                    is_no_cube = False
+                    t_search_end = max(0, min(t_meta_search, t_meta_grasp)) if t_meta_search >= 0 else 0
+                    t_grasp_done = t_meta_grasp
+                    t_place_start = t_meta_place
                 else:
-                    t_search_end = int(idx1[0])
-                    idx2 = np.where(grip_deg[t_search_end:] < 20.0)[0]
-                    t_grasp_done = int(t_search_end + idx2[0]) if len(idx2) > 0 else int(raw_len * 0.4)
-                    idx3 = np.where(grip_deg[t_grasp_done:] > 50.0)[0]
-                    t_place_start = int(t_grasp_done + idx3[0]) if len(idx3) > 0 else int(raw_len * 0.8)
+                    idx_open = np.where(grip_deg > 50.0)[0]
+                    is_no_cube = (len(idx_open) == 0)
+                    if is_no_cube:
+                        t_search_end = raw_len
+                        t_grasp_done = raw_len
+                        t_place_start = raw_len
+                        t_retry_start = -1
+                    else:
+                        t_search_end = int(idx_open[0])
+                        splits = np.where(np.diff(idx_open) > 1)[0]
+                        last_open_start = int(idx_open[splits[-1] + 1]) if len(splits) > 0 else int(idx_open[0])
+                        t_place_start = last_open_start if last_open_start > t_search_end else int(raw_len * 0.8)
+                        idx_closed = np.where(grip_deg[t_search_end:t_place_start] < 20.0)[0]
+                        if len(idx_closed) > 0:
+                            c_splits = np.where(np.diff(idx_closed) > 1)[0]
+                            last_closed_start = int(idx_closed[c_splits[-1] + 1]) if len(c_splits) > 0 else int(idx_closed[0])
+                            t_grasp_done = t_search_end + last_closed_start
+                        else:
+                            t_grasp_done = int(raw_len * 0.4)
 
                 # Active Search(균일 모드): 상자 위 투하 + 살짝 상승(q_box_hover) 이후의 불필요한 홈 복귀 궤적 논리적 제외
                 if not self.weighted_sampling:
@@ -259,6 +293,8 @@ class DualEyesEpisodicDataset(Dataset):
                     max_start = max(1, ep_len - self.chunk_size)
 
                 self.episode_lengths.append(ep_len)
+                self.actions_list.append(actions_arr[:ep_len])
+                self.qpos_list.append(qpos_arr[:ep_len])
                 self.phase_boundaries.append((t_search_end, t_grasp_done, t_place_start))
 
                 if self.weighted_sampling and self.is_train:
@@ -289,6 +325,11 @@ class DualEyesEpisodicDataset(Dataset):
                         s_hi = min(max_start, t_search_end + 15)
                         if s_lo < s_hi:
                             weights[s_lo:s_hi] *= 2.0
+                    if (not is_no_cube) and t_retry_start >= 0 and t_retry_start < t_grasp_done:
+                        r_lo = max(0, t_retry_start)
+                        r_hi = min(max_start, t_grasp_done)
+                        if r_lo < r_hi:
+                            weights[r_lo:r_hi] *= 2.0
                     probs = weights / weights.sum()
                 else:
                     probs = np.ones(max_start, dtype=np.float32) / max_start
@@ -297,6 +338,37 @@ class DualEyesEpisodicDataset(Dataset):
     def __len__(self):
         # 1 에포크당 (에피소드 개수 * steps_per_episode) 번 샘플링
         return len(self.episode_paths) * self.steps_per_episode
+
+    def _get_h5(self, ep_idx: int) -> h5py.File:
+        """워커 프로세스별로 HDF5 핸들을 지연 오픈해 포크 충돌을 방지합니다."""
+        pid = os.getpid()
+        if self._h5_pid != pid:
+            for f in self._h5_handles.values():
+                try:
+                    f.close()
+                except Exception:
+                    pass
+            self._h5_handles = {}
+            self._h5_pid = pid
+        if ep_idx not in self._h5_handles:
+            self._h5_handles[ep_idx] = h5py.File(self.episode_paths[ep_idx], "r")
+        return self._h5_handles[ep_idx]
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state["_h5_handles"] = {}
+        state["_h5_pid"] = None
+        return state
+
+    def __del__(self):
+        handles = getattr(self, "_h5_handles", None)
+        if handles:
+            for f in handles.values():
+                try:
+                    f.close()
+                except Exception:
+                    pass
+            handles.clear()
 
     def _get_camera_image(self, root: h5py.File, cam_name: str, step: int) -> np.ndarray:
         """HDF5 내부 경로 호환 처리 (cam_left, left, cam_0 등 유연 대응)."""
@@ -317,7 +389,6 @@ class DualEyesEpisodicDataset(Dataset):
     def __getitem__(self, index):
         # index를 에피소드 인덱스로 변환 (0 ~ len(episode_paths) - 1)
         ep_idx = index % len(self.episode_paths)
-        hdf5_path = self.episode_paths[ep_idx]
         probs = self.sampling_probs[ep_idx]
         max_start = len(probs)
 
@@ -327,34 +398,67 @@ class DualEyesEpisodicDataset(Dataset):
         else:
             start_ts = np.random.randint(0, max_start)
 
-        ep_len = self.episode_lengths[ep_idx]
-        with h5py.File(hdf5_path, "r") as root:
-            actions = root["action"][:ep_len]  # (ep_len, 6)
-            qpos_all = root["observations/qpos"][:ep_len]  # (ep_len, 6)
+        actions = self.actions_list[ep_idx]
+        qpos_all = self.qpos_list[ep_idx]
+        root = self._get_h5(ep_idx)
 
-            # 2. start_ts 시점의 관측값 (Observation)
-            qpos = qpos_all[start_ts].copy()
+        # 2. start_ts 시점의 관측값 (Observation)
+        qpos = qpos_all[start_ts].copy()
 
-            # 양안 카메라 이미지 로드 (RGB, uint8) + Red-Protected 패치 마스크 + 15x20 보조 히트맵 라벨 산출
-            cam_images = []
-            cam_patch_masks = []
-            cam_gt_heatmaps = []
+        # 양안 카메라 이미지 로드 (RGB, uint8) + Red-Protected 패치 마스크 + (H_p x W_p) 보조 히트맵 라벨 산출
+        cam_images = []
+        cam_patch_masks = []
+        cam_gt_heatmaps = []
+        hp = self.image_size[0] // self.patch_size
+        wp = self.image_size[1] // self.patch_size
+
+        if self.gpu_aug and self.is_train:
+            for cam_name in self.camera_names:
+                img = self._get_camera_image(root, cam_name, start_ts)  # (H, W, 3) RGB uint8
+                # WebcamDegradation p=0.55 * MJPEG p=0.65 = 0.3575 확률로 고속 OpenCV MJPEG 압축
+                if np.random.rand() < 0.3575:
+                    q = int(np.random.randint(65, 93))
+                    bgr = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
+                    ok, enc = cv2.imencode(".jpg", bgr, [int(cv2.IMWRITE_JPEG_QUALITY), q])
+                    if ok:
+                        dec = cv2.imdecode(enc, cv2.IMREAD_COLOR)
+                        if dec is not None:
+                            img = cv2.cvtColor(dec, cv2.COLOR_BGR2RGB)
+                img_t = torch.from_numpy(np.ascontiguousarray(img)).permute(2, 0, 1).float().div(255.0)
+                if (img_t.shape[1], img_t.shape[2]) != tuple(self.image_size):
+                    img_t = TF.resize(
+                        img_t,
+                        list(self.image_size),
+                        interpolation=transforms.InterpolationMode.BICUBIC,
+                        antialias=True,
+                    ).clamp(0.0, 1.0)
+                cam_images.append(img_t)
+
+            image_data = torch.stack(cam_images, dim=0)
+            patch_mask_data = torch.zeros((len(self.camera_names), hp, wp), dtype=torch.bool)
+            gt_heatmap_data = torch.zeros((len(self.camera_names), hp, wp), dtype=torch.float32)
+            gt_vis_data = torch.zeros((len(self.camera_names),), dtype=torch.float32)
+        else:
             for cam_name in self.camera_names:
                 img = self._get_camera_image(root, cam_name, start_ts)  # (H, W, 3)
                 # (H, W, C) -> (C, H, W) float [0, 1]
                 img_t = torch.from_numpy(img).permute(2, 0, 1).float() / 255.0
                 img_pre = self.pre_norm_transform(img_t).clamp(0.0, 1.0)
 
-                # 보조 헤드용 15x20 패치 히트맵 라벨 (패치당 빨간 픽셀 >= 3이면 1.0)
+                # 보조 헤드용 (H_p x W_p) 패치 히트맵 라벨 (패치 내 빨간 픽셀 비율 >= 3/196)
                 red_mask_f = _detect_red_mask(img_pre).float()
-                red_counts = F.avg_pool2d(red_mask_f[None, None], kernel_size=14, stride=14)[0, 0] * (14 * 14)
-                gt_hm = (red_counts >= 3.0).float()
+                red_ratio = F.avg_pool2d(
+                    red_mask_f[None, None], kernel_size=self.patch_size, stride=self.patch_size
+                )[0, 0]
+                gt_hm = (red_ratio >= (3.0 / 196.0)).float()
                 cam_gt_heatmaps.append(gt_hm)
 
                 if self.is_train and self.patch_dropout_prob > 0.0:
-                    p_mask = compute_red_protected_patch_mask(img_pre, self.patch_dropout_prob, patch_size=14)
+                    p_mask = compute_red_protected_patch_mask(
+                        img_pre, self.patch_dropout_prob, patch_size=self.patch_size
+                    )
                 else:
-                    p_mask = torch.zeros((self.image_size[0] // 14, self.image_size[1] // 14), dtype=torch.bool)
+                    p_mask = torch.zeros((hp, wp), dtype=torch.bool)
                 cam_patch_masks.append(p_mask)
                 cam_images.append(self.normalize(img_pre))
 
@@ -364,19 +468,19 @@ class DualEyesEpisodicDataset(Dataset):
             gt_heatmap_data = torch.stack(cam_gt_heatmaps, dim=0)
             gt_vis_data = gt_heatmap_data.flatten(1).max(dim=1).values.float()
 
-            # 3. start_ts 부터 미래 chunk_size 스텝 액션 슬라이싱
-            end_ts = start_ts + self.chunk_size
-            action_slice = actions[start_ts:end_ts]
-            actual_len = action_slice.shape[0]
+        # 3. start_ts 부터 미래 chunk_size 스텝 액션 슬라이싱
+        end_ts = start_ts + self.chunk_size
+        action_slice = actions[start_ts:end_ts]
+        actual_len = action_slice.shape[0]
 
-            # 미래 스텝이 부족한 경우 마지막 액션으로 패딩하고 is_pad 마스킹
-            padded_action = np.zeros((self.chunk_size, 6), dtype=np.float32)
-            padded_action[:actual_len] = action_slice
+        # 미래 스텝이 부족한 경우 마지막 액션으로 패딩하고 is_pad 마스킹
+        padded_action = np.zeros((self.chunk_size, 6), dtype=np.float32)
+        padded_action[:actual_len] = action_slice
 
-            is_pad = np.zeros(self.chunk_size, dtype=np.float32)
-            if actual_len < self.chunk_size:
-                padded_action[actual_len:] = action_slice[-1]
-                is_pad[actual_len:] = 1.0
+        is_pad = np.zeros(self.chunk_size, dtype=np.float32)
+        if actual_len < self.chunk_size:
+            padded_action[actual_len:] = action_slice[-1]
+            is_pad[actual_len:] = 1.0
 
         # 4. 학습 중 관절값 노이즈 주입 (가우시안 노이즈)
         # 단, 정답 action_norm에는 절대 노이즈를 주지 않음!
@@ -421,6 +525,127 @@ class DualEyesEpisodicDataset(Dataset):
         return image_data, qpos_data, action_data, is_pad_data, phase_id, patch_mask_data, gt_heatmap_data, gt_vis_data
 
 
+def gpu_augment_and_normalize_batch(
+    imgs_01: torch.Tensor,
+    patch_size: int = 14,
+    patch_dropout_prob: float = 0.15,
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """GPU 텐서 배치 단위로 ColorJitter·웹캠열화·블러·BorderErasing·마스크·정규화를 일괄 수행합니다."""
+    b, nc, c, h, w = imgs_01.shape
+    n = b * nc
+    device = imgs_01.device
+    x = imgs_01.reshape(n, c, h, w).float().clamp(0.0, 1.0)
+
+    # 1) ColorJitter (brightness=0.25, contrast=0.25, saturation=0.25, hue=0.04)
+    fb = torch.empty((n, 1, 1, 1), device=device, dtype=x.dtype).uniform_(0.75, 1.25)
+    x = (x * fb).clamp(0.0, 1.0)
+
+    gray = 0.2989 * x[:, 0:1] + 0.5870 * x[:, 1:2] + 0.1140 * x[:, 2:3]
+    mean_gray = gray.mean(dim=(2, 3), keepdim=True)
+    fc = torch.empty((n, 1, 1, 1), device=device, dtype=x.dtype).uniform_(0.75, 1.25)
+    x = (fc * x + (1.0 - fc) * mean_gray).clamp(0.0, 1.0)
+
+    gray = 0.2989 * x[:, 0:1] + 0.5870 * x[:, 1:2] + 0.1140 * x[:, 2:3]
+    fs = torch.empty((n, 1, 1, 1), device=device, dtype=x.dtype).uniform_(0.75, 1.25)
+    x = (fs * x + (1.0 - fs) * gray).clamp(0.0, 1.0)
+
+    theta = torch.empty((n, 1, 1, 1), device=device, dtype=x.dtype).uniform_(-0.04, 0.04) * (2.0 * math.pi)
+    cos_t = torch.cos(theta)
+    sin_t = torch.sin(theta)
+    one_m_c = (1.0 - cos_t) / 3.0
+    a = cos_t + one_m_c
+    b_pos = one_m_c + sin_t / math.sqrt(3.0)
+    b_neg = one_m_c - sin_t / math.sqrt(3.0)
+    r_ch, g_ch, b_ch = x[:, 0:1], x[:, 1:2], x[:, 2:3]
+    x = torch.cat([
+        a * r_ch + b_neg * g_ch + b_pos * b_ch,
+        b_pos * r_ch + a * g_ch + b_neg * b_ch,
+        b_neg * r_ch + b_pos * g_ch + a * b_ch,
+    ], dim=1).clamp(0.0, 1.0)
+
+    # 2) WebcamDegradation GPU 구간 (p=0.55: 톤커브 + 비네팅 + CMOS 가우시안 노이즈)
+    wd_mask = torch.rand((n, 1, 1, 1), device=device) < 0.55
+    tone_mask = wd_mask & (torch.rand((n, 1, 1, 1), device=device) < 0.75)
+    gamma = torch.empty((n, 1, 1, 1), device=device, dtype=x.dtype).uniform_(0.92, 1.12)
+    gain = torch.empty((n, 1, 1, 1), device=device, dtype=x.dtype).uniform_(0.88, 1.02)
+    lift = torch.empty((n, 1, 1, 1), device=device, dtype=x.dtype).uniform_(0.01, 0.05)
+    wb = torch.cat([
+        torch.empty((n, 1, 1, 1), device=device, dtype=x.dtype).uniform_(0.93, 1.02),
+        torch.empty((n, 1, 1, 1), device=device, dtype=x.dtype).uniform_(0.97, 1.02),
+        torch.empty((n, 1, 1, 1), device=device, dtype=x.dtype).uniform_(0.98, 1.07),
+    ], dim=1)
+    x_tone = ((x.clamp(1e-4, 1.0).pow(gamma) * gain + lift).clamp(0.0, 1.0) * wb).clamp(0.0, 1.0)
+    x = torch.where(tone_mask, x_tone, x)
+
+    vig_mask = wd_mask & (torch.rand((n, 1, 1, 1), device=device) < 0.65)
+    yy = torch.linspace(-1.0, 1.0, h, device=device, dtype=x.dtype).view(1, 1, h, 1)
+    xx = torch.linspace(-1.0, 1.0, w, device=device, dtype=x.dtype).view(1, 1, 1, w)
+    r2 = (xx * xx + yy * yy) * 0.5
+    vig_s = torch.empty((n, 1, 1, 1), device=device, dtype=x.dtype).uniform_(0.06, 0.18)
+    vig_factor = (1.0 - vig_s * r2).clamp(0.7, 1.0)
+    x = torch.where(vig_mask, (x * vig_factor).clamp(0.0, 1.0), x)
+
+    noise_mask = wd_mask & (torch.rand((n, 1, 1, 1), device=device) < 0.80)
+    std = torch.empty((n, 1, 1, 1), device=device, dtype=x.dtype).uniform_(0.008, 0.024)
+    x = torch.where(noise_mask, (x + torch.randn_like(x) * std).clamp(0.0, 1.0), x)
+
+    # 3) HorizontalMotionBlur (p=0.30, k in {5, 7, 9})
+    mb_mask = torch.rand(n, device=device) < 0.30
+    if mb_mask.any():
+        k_choices = torch.randint(0, 3, (n,), device=device)
+        for ki, k in enumerate((5, 7, 9)):
+            sel = torch.nonzero(mb_mask & (k_choices == ki), as_tuple=False).flatten()
+            if sel.numel() > 0:
+                pad_l = k // 2
+                pad_r = k - 1 - pad_l
+                w_mb = torch.full((3, 1, 1, k), 1.0 / k, dtype=x.dtype, device=device)
+                x[sel] = F.conv2d(F.pad(x[sel], (pad_l, pad_r, 0, 0), mode="replicate"), w_mb, groups=3).clamp(0.0, 1.0)
+
+    # 4) GaussianBlur (p=0.20, kernel_size=3, sigma in [0.1, 1.0])
+    gb_sel = torch.nonzero(torch.rand(n, device=device) < 0.20, as_tuple=False).flatten()
+    if gb_sel.numel() > 0:
+        sigma = float(np.random.uniform(0.1, 1.0))
+        coords = torch.tensor([-1.0, 0.0, 1.0], device=device, dtype=x.dtype)
+        k1d = torch.exp(-(coords ** 2) / (2.0 * sigma * sigma))
+        k1d = k1d / k1d.sum()
+        k2d = (k1d[:, None] * k1d[None, :]).view(1, 1, 3, 3).repeat(3, 1, 1, 1)
+        x[gb_sel] = F.conv2d(F.pad(x[gb_sel], (1, 1, 1, 1), mode="reflect"), k2d, groups=3).clamp(0.0, 1.0)
+
+    # 5) RedProtectedBorderErasing (p=0.35, GPU 텐서 슬라이스에 직접 적용)
+    er_sel = torch.nonzero(torch.rand(n, device=device) < 0.35, as_tuple=False).flatten()
+    if er_sel.numel() > 0:
+        eraser = RedProtectedBorderErasing(p=1.0, area_range=(0.02, 0.10))
+        for i in er_sel.tolist():
+            x[i] = eraser(x[i])
+
+    # 6) 패치 히트맵·보임 정답 및 Red-Protected 패치 마스킹 산출
+    red_mask = ((x[:, 0] > 0.35) & ((x[:, 0] - x[:, 1]) > 0.12) & ((x[:, 0] - x[:, 2]) > 0.12)).float().unsqueeze(1)
+    red_ratio = F.avg_pool2d(red_mask, kernel_size=patch_size, stride=patch_size)[:, 0]
+    gt_hm = (red_ratio >= (3.0 / 196.0)).float()
+    gt_vis = gt_hm.flatten(1).max(dim=1).values
+    if patch_dropout_prob > 0.0:
+        protected = F.max_pool2d(gt_hm.unsqueeze(1), kernel_size=3, stride=1, padding=1)[:, 0] > 0.5
+        p_mask = (torch.rand_like(gt_hm) < float(patch_dropout_prob)) & (~protected)
+        all_drop = p_mask.flatten(1).all(dim=1)
+        if all_drop.any():
+            p_mask[all_drop, 0, 0] = False
+    else:
+        p_mask = torch.zeros_like(gt_hm, dtype=torch.bool)
+
+    # 7) ImageNet Normalize
+    mean = torch.tensor([0.485, 0.456, 0.406], device=device, dtype=x.dtype).view(1, 3, 1, 1)
+    std_n = torch.tensor([0.229, 0.224, 0.225], device=device, dtype=x.dtype).view(1, 3, 1, 1)
+    x_norm = (x - mean) / std_n
+
+    hp, wp = gt_hm.shape[1], gt_hm.shape[2]
+    return (
+        x_norm.view(b, nc, c, h, w),
+        p_mask.view(b, nc, hp, wp),
+        gt_hm.view(b, nc, hp, wp),
+        gt_vis.view(b, nc),
+    )
+
+
 def get_dataset_norm_stats(episode_paths: list) -> dict:
     """모든 에피소드 데이터로부터 관절 각도 및 액션의 평균/표준편차 통계 산출."""
     all_qpos = []
@@ -462,9 +687,23 @@ def load_dual_eyes_dataloaders(
     patch_dropout_prob: float = 0.15,
     val_ratio: float = 0.0,
     num_workers: int = 4,
+    episode_list: Optional[list] = None,
+    split_seed: int = 42,
+    patch_size: int = 14,
+    persistent_workers: bool = False,
+    gpu_aug: bool = False,
 ):
     """양안 데이터셋 로더 및 통계 반환 함수."""
-    episode_files = sorted(glob.glob(os.path.join(data_dir, "*.hdf5")))
+    if episode_list is not None:
+        episode_files = []
+        for ep_name in sorted(episode_list):
+            clean_name = ep_name.strip()
+            p = clean_name if os.path.isabs(clean_name) else os.path.join(data_dir, os.path.basename(clean_name))
+            if not os.path.exists(p):
+                raise FileNotFoundError(f"지정된 에피소드 파일이 없습니다: {p}")
+            episode_files.append(p)
+    else:
+        episode_files = sorted(glob.glob(os.path.join(data_dir, "*.hdf5")))
     if not episode_files:
         raise FileNotFoundError(f"'{data_dir}' 경로에서 HDF5 파일을 찾을 수 없습니다.")
 
@@ -475,11 +714,16 @@ def load_dual_eyes_dataloaders(
         val_episodes = episode_files
         print(f"📊 [Dataset] 모든 에피소드({n_episodes}개, 100%)를 학습(Train)에 사용합니다.")
     else:
-        # Train / Val 분할
-        n_val = max(1, int(n_episodes * val_ratio))
-        val_episodes = episode_files[:n_val]
-        train_episodes = episode_files[n_val:]
-        print(f"[Dataset] 총 {n_episodes}개 에피소드 중 {len(train_episodes)}개 Train, {len(val_episodes)}개 Val 분할")
+        # Train / Val 셔플 분할 (RandomState(split_seed) 기준 State-ACT/Heatmap과 동일 분할)
+        rng = np.random.RandomState(split_seed)
+        idx = np.arange(n_episodes)
+        rng.shuffle(idx)
+        n_val = max(1, int(round(n_episodes * val_ratio)))
+        val_episodes = [episode_files[i] for i in idx[:n_val]]
+        train_episodes = [episode_files[i] for i in idx[n_val:]] if n_episodes > 1 else episode_files
+        print(
+            f"[Dataset] 총 {n_episodes}개 에피소드 중 {len(train_episodes)}개 Train, {len(val_episodes)}개 Val 분할 (seed={split_seed})"
+        )
 
     # 통계치 산출
     norm_stats = get_dataset_norm_stats(train_episodes)
@@ -500,6 +744,8 @@ def load_dual_eyes_dataloaders(
         qpos_noise_std=qpos_noise_std,
         qpos_dropout_prob=qpos_dropout_prob,
         patch_dropout_prob=patch_dropout_prob,
+        patch_size=patch_size,
+        gpu_aug=gpu_aug,
     )
     val_dataset = DualEyesEpisodicDataset(
         val_episodes,
@@ -513,14 +759,17 @@ def load_dual_eyes_dataloaders(
         qpos_noise_std=0.0,
         qpos_dropout_prob=0.0,
         patch_dropout_prob=0.0,
+        patch_size=patch_size,
     )
 
+    use_persistent = bool(persistent_workers and num_workers > 0)
     train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
         shuffle=True,
         num_workers=num_workers,
         pin_memory=torch.cuda.is_available(),
+        persistent_workers=use_persistent,
     )
     val_loader = DataLoader(
         val_dataset,
@@ -528,6 +777,7 @@ def load_dual_eyes_dataloaders(
         shuffle=False,
         num_workers=num_workers,
         pin_memory=torch.cuda.is_available(),
+        persistent_workers=use_persistent,
     )
 
     return train_loader, val_loader, norm_stats

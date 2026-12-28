@@ -1,0 +1,45 @@
+{
+  "backbone": "resnet18",
+  "image_size": [
+    480,
+    640
+  ],
+  "num_keypoints": 2,
+  "num_sink": 2,
+  "real_ref_frames": {
+    "channels": {
+      "fg0": {
+        "mean_err_px": 323.2,
+        "empty_conf": 0.774,
+        "cube_conf": 0.808,
+        "delta_conf": 0.034
+      },
+      "fg1": {
+        "mean_err_px": 96.91,
+        "empty_conf": 0.28,
+        "cube_conf": 0.715,
+        "delta_conf": 0.435
+      }
+    },
+    "sink_empty_mean_pct": 89.06,
+    "sink_cube_mean_pct": 83.28
+  },
+  "ood_sim_frames": {
+    "channels": {
+      "fg0": {
+        "mean_err_px": 363.59,
+        "empty_conf": 0.712,
+        "cube_conf": 0.696,
+        "delta_conf": -0.016
+      },
+      "fg1": {
+        "mean_err_px": 35.33,
+        "empty_conf": 0.242,
+        "cube_conf": 0.926,
+        "delta_conf": 0.684
+      }
+    },
+    "sink_empty_mean_pct": 87.23,
+    "sink_cube_mean_pct": 80.96
+  }
+}

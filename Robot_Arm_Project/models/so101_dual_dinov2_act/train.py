@@ -48,8 +48,8 @@ from so101_dual_dinov2_act.config import (
     START_WEIGHT_MULTIPLIER,
     GRASP_WEIGHT_MULTIPLIER,
 )
-from so101_dual_dinov2_act.dataset import load_dual_eyes_dataloaders
-from so101_dual_dinov2_act.models import build_act_model, kl_divergence
+from so101_dual_dinov2_act.dataset import gpu_augment_and_normalize_batch, load_dual_eyes_dataloaders
+from so101_dual_dinov2_act.models import build_act_model, get_backbone_input_spec, kl_divergence
 
 
 def set_seed(seed: int):
@@ -137,7 +137,7 @@ def compute_loss(
             vis_acc = float((pred_vis == gt_vis).float().mean().item()) * 100.0
 
     # 3. 종합 손실
-    total_loss = l1_loss + kl_weight * kl_loss + aux_loss_weight * aux_loss
+    total_loss = l1_loss.float() + kl_weight * kl_loss + aux_loss_weight * aux_loss.float()
 
     # 4. 관절별 L1 오차 분해 (6-DOF: Pan, Lift, Elbow, Wrist_Flex, Wrist_Roll, Gripper)
     with torch.no_grad():
@@ -260,22 +260,12 @@ def plot_training_curves(history: list, save_path: str):
 def train_dual_eyes_act(args):
     set_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"=== SO-101 양안 DINOv2 ACT 모델 학습 시작 (Device: {device}) ===")
-    print(f"  백본 모델: {args.backbone} (Train Backbone: {args.train_backbone})")
-    print(f"  카메라 목록: {args.camera_names}")
-    print(f"  입력 해상도: {args.image_size} (14의 배수)")
-    print(f"  예측 청크(CHUNK_SIZE): {args.chunk_size} steps")
-    print(f"  배치 크기: {args.batch_size}, 에포크: {args.num_epochs}")
-    print(f"  에피소드당 샘플링 수: {args.steps_per_episode} steps/ep (총 {29 * args.steps_per_episode} samples/epoch)")
-    print(f"  비전 의존성 강화 설정:")
-    print(f"    - 가중 샘플링: {args.weighted_sampling} (출발 x{args.start_weight_mult}, 파지 x{args.grasp_weight_mult})")
-    print(f"    - 관절 노이즈 (QPOS Noise Std): {args.qpos_noise_std} rad")
-    print(f"    - 관절 드롭아웃 (QPOS Dropout Prob): {args.qpos_dropout_prob * 100:.0f}% (qpos 마스킹)")
-    print(f"    - 배경 패치 드롭아웃 (Red-Protected Patch Dropout): {args.patch_dropout_prob * 100:.0f}%")
-    print(f"    - 상자 위 그리퍼 파인튜닝: {args.fine_tune_gripper} (Gripper Loss Weight: x{args.gripper_loss_weight})")
-    print(f"    - 가중치 이어받기 (Resume): {args.resume}")
-
-    os.makedirs(args.ckpt_dir, exist_ok=True)
+    ep_list = None
+    if getattr(args, "episode_list", None):
+        with open(args.episode_list, "r", encoding="utf-8") as f:
+            ep_list = [ln.strip() for ln in f if ln.strip()]
+    _, patch_size = get_backbone_input_spec(args.backbone)
+    use_amp = bool(args.amp and device.type == "cuda")
 
     # 1. 데이터셋 로드
     train_loader, val_loader, norm_stats = load_dual_eyes_dataloaders(
@@ -292,9 +282,38 @@ def train_dual_eyes_act(args):
         qpos_noise_std=args.qpos_noise_std,
         qpos_dropout_prob=args.qpos_dropout_prob,
         patch_dropout_prob=args.patch_dropout_prob,
+        val_ratio=args.val_ratio,
+        num_workers=args.num_workers,
+        episode_list=ep_list,
+        split_seed=args.split_seed,
+        patch_size=patch_size,
+        persistent_workers=(args.num_workers > 0),
+        gpu_aug=args.gpu_aug,
     )
 
-    # 정규화 통계치 저장
+    print(f"=== SO-101 양안 ACT 모델 학습 시작 (Device: {device}, AMP={use_amp}, GPU_Aug={args.gpu_aug}) ===")
+    print(f"  백본 모델: {args.backbone} (Train Backbone: {args.train_backbone}, Use Cube Aux: {args.use_cube_aux})")
+    print(f"  카메라 목록: {args.camera_names}")
+    print(f"  입력 해상도: {args.image_size} (stride/patch={patch_size})")
+    print(f"  예측 청크(CHUNK_SIZE): {args.chunk_size} steps")
+    print(f"  배치 크기: {args.batch_size}, 에포크: {args.num_epochs}, LR: {args.lr}")
+    print(f"  에피소드당 샘플링 수: {args.steps_per_episode} steps/ep (총 {len(train_loader.dataset)} samples/epoch)")
+    print(f"  비전 의존성 강화 설정:")
+    print(f"    - 가중 샘플링: {args.weighted_sampling} (출발 x{args.start_weight_mult}, 파지 x{args.grasp_weight_mult})")
+    print(f"    - 관절 노이즈 (QPOS Noise Std): {args.qpos_noise_std} rad")
+    print(f"    - 관절 드롭아웃 (QPOS Dropout Prob): {args.qpos_dropout_prob * 100:.0f}% (qpos 마스킹)")
+    print(f"    - 배경 패치 드롭아웃 (Red-Protected Patch Dropout): {args.patch_dropout_prob * 100:.0f}%")
+    print(f"    - 상자 위 그리퍼 파인튜닝: {args.fine_tune_gripper} (Gripper Loss Weight: x{args.gripper_loss_weight})")
+    print(f"    - 가중치 이어받기 (Resume): {args.resume}")
+
+    os.makedirs(args.ckpt_dir, exist_ok=True)
+
+    # 정규화 통계치 및 메타데이터 저장
+    norm_stats["model_type"] = "e2e_act"
+    norm_stats["backbone_name"] = args.backbone
+    norm_stats["image_size"] = tuple(args.image_size)
+    norm_stats["use_cube_aux"] = bool(args.use_cube_aux)
+    norm_stats["chunk_size"] = int(args.chunk_size)
     stats_path = os.path.join(args.ckpt_dir, "dataset_stats.pkl")
     with open(stats_path, "wb") as f:
         pickle.dump(norm_stats, f)
@@ -314,6 +333,7 @@ def train_dual_eyes_act(args):
         latent_dim=LATENT_DIM,
         train_backbone=args.train_backbone,
         unfreeze_blocks=args.unfreeze_blocks,
+        use_cube_aux=args.use_cube_aux,
     ).to(device)
 
     # 기존 가중치 이어받기 (Resume / Fine-tuning — v3 -> v4 구조 확장 호환 포함)
@@ -359,6 +379,22 @@ def train_dual_eyes_act(args):
         },
     ]
     optimizer = torch.optim.AdamW(param_dicts, lr=args.lr, weight_decay=WEIGHT_DECAY)
+    scheduler = None
+    if args.cosine_lr:
+        warmup_ep = max(0, int(args.warmup_epochs))
+        total_ep = max(1, int(args.num_epochs))
+        min_ratio = 0.1
+
+        def lr_lambda(ep_idx: int) -> float:
+            if warmup_ep > 0 and ep_idx < warmup_ep:
+                return float(ep_idx + 1) / float(warmup_ep)
+            if total_ep <= warmup_ep:
+                return 1.0
+            progress = float(ep_idx - warmup_ep) / float(total_ep - warmup_ep)
+            progress = min(max(progress, 0.0), 1.0)
+            return min_ratio + (1.0 - min_ratio) * 0.5 * (1.0 + float(np.cos(np.pi * progress)))
+
+        scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
 
     best_val_l1 = float("inf")
     history = []
@@ -398,12 +434,20 @@ def train_dual_eyes_act(args):
         train_kls = []
 
         for data in train_loader:
+            if args.gpu_aug:
+                image_data, qpos_data, action_data, is_pad_data, phase_id, _, _, _ = data
+                image_data = image_data.to(device, non_blocking=True)
+                image_data, patch_mask, gt_heatmap, gt_vis = gpu_augment_and_normalize_batch(
+                    image_data, patch_size=patch_size, patch_dropout_prob=args.patch_dropout_prob
+                )
+                data = (image_data, qpos_data, action_data, is_pad_data, phase_id, patch_mask, gt_heatmap, gt_vis)
             optimizer.zero_grad()
-            loss_dict = compute_loss(
-                model, data, args.kl_weight, device,
-                gripper_loss_weight=args.gripper_loss_weight,
-                aux_loss_weight=args.aux_loss_weight,
-            )
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp):
+                loss_dict = compute_loss(
+                    model, data, args.kl_weight, device,
+                    gripper_loss_weight=args.gripper_loss_weight,
+                    aux_loss_weight=args.aux_loss_weight,
+                )
             loss_dict["loss"].backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
@@ -411,6 +455,9 @@ def train_dual_eyes_act(args):
             train_losses.append(loss_dict["loss"].item())
             train_l1s.append(loss_dict["l1"].item())
             train_kls.append(loss_dict["kl"].item())
+
+        if scheduler is not None:
+            scheduler.step()
 
         # 검증 루프 (단계별/관절별 세부 통계 동시 집계)
         model.eval()
@@ -424,11 +471,12 @@ def train_dual_eyes_act(args):
 
         with torch.no_grad():
             for data in val_loader:
-                loss_dict = compute_loss(
-                    model, data, args.kl_weight, device,
-                    gripper_loss_weight=args.gripper_loss_weight,
-                    aux_loss_weight=args.aux_loss_weight,
-                )
+                with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp):
+                    loss_dict = compute_loss(
+                        model, data, args.kl_weight, device,
+                        gripper_loss_weight=args.gripper_loss_weight,
+                        aux_loss_weight=args.aux_loss_weight,
+                    )
                 val_losses.append(loss_dict["loss"].item())
                 val_l1s.append(loss_dict["l1"].item())
                 val_kls.append(loss_dict["kl"].item())
@@ -510,7 +558,18 @@ def train_dual_eyes_act(args):
             best_val_l1 = v_l1
             save_best_path = os.path.join(args.ckpt_dir, args.save_name)
             torch.save(
-                {"epoch": epoch, "backbone_name": args.backbone, "model_state_dict": model.state_dict(), "val_loss": v_loss, "val_l1": v_l1, "metrics": ckpt_metrics},
+                {
+                    "epoch": epoch,
+                    "model_type": "e2e_act",
+                    "backbone_name": args.backbone,
+                    "image_size": tuple(args.image_size),
+                    "use_cube_aux": bool(args.use_cube_aux),
+                    "chunk_size": int(args.chunk_size),
+                    "model_state_dict": model.state_dict(),
+                    "val_loss": v_loss,
+                    "val_l1": v_l1,
+                    "metrics": ckpt_metrics,
+                },
                 save_best_path,
             )
 
@@ -518,7 +577,18 @@ def train_dual_eyes_act(args):
         if epoch % args.save_every == 0 or epoch == args.num_epochs:
             prefix = os.path.splitext(args.save_name)[0]
             torch.save(
-                {"epoch": epoch, "backbone_name": args.backbone, "model_state_dict": model.state_dict(), "val_loss": v_loss, "val_l1": v_l1, "metrics": ckpt_metrics},
+                {
+                    "epoch": epoch,
+                    "model_type": "e2e_act",
+                    "backbone_name": args.backbone,
+                    "image_size": tuple(args.image_size),
+                    "use_cube_aux": bool(args.use_cube_aux),
+                    "chunk_size": int(args.chunk_size),
+                    "model_state_dict": model.state_dict(),
+                    "val_loss": v_loss,
+                    "val_l1": v_l1,
+                    "metrics": ckpt_metrics,
+                },
                 os.path.join(args.ckpt_dir, f"{prefix}_epoch_{epoch}.pth"),
             )
             plot_training_curves(history, curves_png_path)
@@ -556,7 +626,16 @@ if __name__ == "__main__":
     parser.add_argument("--save_name", type=str, default="policy_best.pth", help="저장할 최고 성능 체크포인트 파일명 (기본: policy_best.pth)")
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--camera_names", nargs="+", default=CAMERA_NAMES)
-    parser.add_argument("--image_size", nargs=2, type=int, default=IMAGE_SIZE)
+    parser.add_argument("--image_size", nargs=2, type=int, default=None, help="미지정 시 백본별 기본 해상도 자동 선택")
+    parser.add_argument("--episode_list", type=str, default=None, help="학습/검증에 사용할 에피소드 파일명 목록(.txt)")
+    parser.add_argument("--val_ratio", type=float, default=0.0, help="검증 에피소드 비율 (예: 0.1)")
+    parser.add_argument("--split_seed", type=int, default=42, help="Train/Val 분할 랜덤 시드")
+    parser.add_argument("--num_workers", type=int, default=4, help="DataLoader 워커 수")
+    parser.add_argument("--no_cube_aux", dest="use_cube_aux", action="store_false", default=True, help="보조 히트맵/큐브 요약 토큰 제거 (Vanilla E2E ACT)")
+    parser.add_argument("--amp", action="store_true", default=False, help="BF16 Mixed Precision 학습 활성화")
+    parser.add_argument("--gpu_aug", action="store_true", default=False, help="GPU 일괄 이미지 증강으로 DataLoader 병목 제거")
+    parser.add_argument("--cosine_lr", action="store_true", default=False, help="Linear Warmup + Cosine Annealing LR 스케줄러 사용")
+    parser.add_argument("--warmup_epochs", type=int, default=0, help="Cosine LR 선형 웜업 에포크 수")
     parser.add_argument("--steps_per_episode", type=int, default=STEPS_PER_EPISODE_PER_EPOCH)
     parser.add_argument("--qpos_noise_std", type=float, default=QPOS_NOISE_STD)
     parser.add_argument("--qpos_dropout_prob", type=float, default=QPOS_DROPOUT_PROB)
@@ -571,5 +650,5 @@ if __name__ == "__main__":
     parser.add_argument("--aux_loss_weight", type=float, default=0.2, help="15x20 큐브 히트맵 및 보임 확률 보조 손실 가중치 (기본 0.2)")
 
     args = parser.parse_args()
-    args.image_size = tuple(args.image_size)
+    args.image_size = tuple(args.image_size) if args.image_size is not None else get_backbone_input_spec(args.backbone)[0]
     train_dual_eyes_act(args)

@@ -1,0 +1,78 @@
+{
+  "backbone": "resnet18",
+  "image_size": [
+    480,
+    640
+  ],
+  "num_keypoints": 4,
+  "num_sink": 2,
+  "use_qpos_film": true,
+  "film_hidden": 64,
+  "conf_weighted_div": true,
+  "sparsity_weight": 0.02,
+  "soda_weight": 0.2,
+  "conf_gate_min": 0.05,
+  "conf_gate_max": 0.2,
+  "qpos_noise_std": 0.09,
+  "drop_q_prob": 0.0,
+  "real_ref_frames": {
+    "channels": {
+      "fg0": {
+        "mean_err_px": 315.96,
+        "empty_conf": 0.0,
+        "cube_conf": 0.022,
+        "delta_conf": 0.022
+      },
+      "fg1": {
+        "mean_err_px": 326.07,
+        "empty_conf": 0.0,
+        "cube_conf": 0.0,
+        "delta_conf": 0.0
+      },
+      "fg2": {
+        "mean_err_px": 26.22,
+        "empty_conf": 0.67,
+        "cube_conf": 1.0,
+        "delta_conf": 0.329
+      },
+      "fg3": {
+        "mean_err_px": 200.69,
+        "empty_conf": 0.873,
+        "cube_conf": 0.542,
+        "delta_conf": -0.332
+      }
+    },
+    "sink_empty_mean_pct": 58.22,
+    "sink_cube_mean_pct": 64.71
+  },
+  "ood_sim_frames": {
+    "channels": {
+      "fg0": {
+        "mean_err_px": 180.02,
+        "empty_conf": 0.0,
+        "cube_conf": 0.0,
+        "delta_conf": 0.0
+      },
+      "fg1": {
+        "mean_err_px": 108.26,
+        "empty_conf": 0.0,
+        "cube_conf": 0.0,
+        "delta_conf": 0.0
+      },
+      "fg2": {
+        "mean_err_px": 14.7,
+        "empty_conf": 0.686,
+        "cube_conf": 1.0,
+        "delta_conf": 0.314
+      },
+      "fg3": {
+        "mean_err_px": 205.03,
+        "empty_conf": 0.636,
+        "cube_conf": 0.6,
+        "delta_conf": -0.036
+      }
+    },
+    "sink_empty_mean_pct": 65.31,
+    "sink_cube_mean_pct": 59.83
+  }
+}

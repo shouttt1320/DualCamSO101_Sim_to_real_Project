@@ -1,0 +1,45 @@
+{
+  "backbone": "dinov2_vits14_reg",
+  "image_size": [
+    210,
+    280
+  ],
+  "num_keypoints": 2,
+  "num_sink": 2,
+  "real_ref_frames": {
+    "channels": {
+      "fg0": {
+        "mean_err_px": 230.27,
+        "empty_conf": 0.321,
+        "cube_conf": 0.332,
+        "delta_conf": 0.011
+      },
+      "fg1": {
+        "mean_err_px": 54.23,
+        "empty_conf": 0.133,
+        "cube_conf": 0.516,
+        "delta_conf": 0.383
+      }
+    },
+    "sink_empty_mean_pct": 86.41,
+    "sink_cube_mean_pct": 86.64
+  },
+  "ood_sim_frames": {
+    "channels": {
+      "fg0": {
+        "mean_err_px": 255.54,
+        "empty_conf": 0.17,
+        "cube_conf": 0.181,
+        "delta_conf": 0.011
+      },
+      "fg1": {
+        "mean_err_px": 10.63,
+        "empty_conf": 0.129,
+        "cube_conf": 0.857,
+        "delta_conf": 0.729
+      }
+    },
+    "sink_empty_mean_pct": 92.02,
+    "sink_cube_mean_pct": 84.95
+  }
+}
